@@ -1,26 +1,10 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 
 namespace MonitorSwap;
 
 /// <summary>Windows'un ana ekranını değiştirir.</summary>
 static class Display
 {
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct DEVMODE
-    {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
-        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
-        public int dmFields;
-        public int dmPositionX, dmPositionY;
-        public int dmDisplayOrientation, dmDisplayFixedOutput;
-        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
-        public short dmLogPixels;
-        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
-        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2;
-        public int dmPanningWidth, dmPanningHeight;
-    }
-
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct DISPLAY_DEVICE
     {
@@ -33,14 +17,8 @@ static class Display
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string device, int index, ref DISPLAY_DEVICE dd, int flags);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, ref DEVMODE dm, IntPtr hwnd, int flags, IntPtr param);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device, IntPtr dm, IntPtr hwnd, int flags, IntPtr param);
 
-    const int ENUM_CURRENT_SETTINGS = -1;
     const int DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x1, DISPLAY_DEVICE_PRIMARY_DEVICE = 0x4;
-    const int DM_POSITION = 0x20;
-    const int CDS_UPDATEREGISTRY = 0x1, CDS_SET_PRIMARY = 0x10, CDS_NORESET = 0x10000000;
 
     static List<(string Name, bool Primary)> Attached()
     {
@@ -57,36 +35,78 @@ static class Display
 
     public static string PrimaryDevice() => Attached().FirstOrDefault(d => d.Primary).Name;
 
+    // ---- Yeni ekran yapılandırma API'si (QueryDisplayConfig / SetDisplayConfig) ----
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PATH_INFO
+    {
+        public uint srcAdapterLow; public int srcAdapterHigh; public uint srcId, srcModeIdx, srcFlags;
+        public uint tgtAdapterLow; public int tgtAdapterHigh; public uint tgtId, tgtModeIdx, outputTech, rotation, scaling;
+        public uint refreshNum, refreshDen, scanLine; public int targetAvailable; public uint tgtFlags;
+        public uint flags;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    struct MODE_INFO
+    {
+        [FieldOffset(0)] public uint infoType;
+        [FieldOffset(4)] public uint id;
+        [FieldOffset(8)] public uint adapterLow;
+        [FieldOffset(12)] public int adapterHigh;
+        [FieldOffset(28)] public int posX;   // kaynak modu: width@16, height@20, format@24, position@28
+        [FieldOffset(32)] public int posY;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SOURCE_NAME
+    {
+        public uint type, size, adapterLow; public int adapterHigh; public uint id;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string gdiName;
+    }
+
+    [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+    [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint numPaths, [Out] PATH_INFO[] paths, ref uint numModes, [Out] MODE_INFO[] modes, IntPtr topology);
+    [DllImport("user32.dll")] static extern int SetDisplayConfig(uint numPaths, PATH_INFO[] paths, uint numModes, MODE_INFO[] modes, uint flags);
+    [DllImport("user32.dll")] static extern int DisplayConfigGetDeviceInfo(ref SOURCE_NAME info);
+
+    const uint QDC_ONLY_ACTIVE_PATHS = 2, MODE_SOURCE = 1, GET_SOURCE_NAME = 1;
+    const uint SDC_USE_SUPPLIED = 0x20, SDC_APPLY = 0x80, SDC_SAVE = 0x200, SDC_ALLOW_CHANGES = 0x400;
+
     /// <summary>
-    /// Verilen ekranı ana ekran yapar. Ana ekran her zaman (0,0)'da olmak zorunda olduğu için
-    /// tüm ekranlar aynı miktarda kaydırılır; birbirlerine göre yerleşimleri değişmez.
+    /// Verilen ekranı ana ekran yapar. Ana ekran her zaman (0,0)'dadır; tüm ekranlar aynı miktarda
+    /// kaydırılır, birbirlerine göre yerleşimleri değişmez.
     /// </summary>
     public static bool SetPrimary(string device)
     {
         if (string.IsNullOrEmpty(device)) return false;
-        var all = Attached();
-        if (!all.Any(d => d.Name == device)) return false;
-        if (all.Any(d => d.Name == device && d.Primary)) return true;
+        if (PrimaryDevice() == device) return true;
 
-        var modes = new Dictionary<string, DEVMODE>();
-        foreach (var (name, _) in all)
-        {
-            var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
-            if (!EnumDisplaySettings(name, ENUM_CURRENT_SETTINGS, ref dm)) return false;
-            modes[name] = dm;
-        }
+        int r = GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, out uint np, out uint nm);
+        if (r != 0) { Log.Write($"  ana ekran: yapılandırma okunamadı ({r})"); return false; }
+        var paths = new PATH_INFO[np];
+        var modes = new MODE_INFO[nm];
+        r = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ref np, paths, ref nm, modes, IntPtr.Zero);
+        if (r != 0) { Log.Write($"  ana ekran: yapılandırma okunamadı ({r})"); return false; }
 
-        int ox = modes[device].dmPositionX, oy = modes[device].dmPositionY;
-        foreach (var (name, _) in all)
+        int target = -1;
+        for (int i = 0; i < np && target < 0; i++)
         {
-            var dm = modes[name];
-            dm.dmFields = DM_POSITION;
-            dm.dmPositionX -= ox;
-            dm.dmPositionY -= oy;
-            int flags = CDS_UPDATEREGISTRY | CDS_NORESET | (name == device ? CDS_SET_PRIMARY : 0);
-            int r = ChangeDisplaySettingsEx(name, ref dm, IntPtr.Zero, flags, IntPtr.Zero);
-            if (r != 0) { Log.Write($"  ana ekran: {name} ayarlanamadı ({r})"); return false; }
+            var n = new SOURCE_NAME
+            {
+                type = GET_SOURCE_NAME, size = (uint)Marshal.SizeOf<SOURCE_NAME>(),
+                adapterLow = paths[i].srcAdapterLow, adapterHigh = paths[i].srcAdapterHigh, id = paths[i].srcId,
+            };
+            if (DisplayConfigGetDeviceInfo(ref n) == 0 && n.gdiName == device && paths[i].srcModeIdx < nm)
+                target = (int)paths[i].srcModeIdx;
         }
-        return ChangeDisplaySettingsEx(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero) == 0;
+        if (target < 0) { Log.Write($"  ana ekran: {device} bulunamadı"); return false; }
+
+        int ox = modes[target].posX, oy = modes[target].posY;
+        for (int i = 0; i < nm; i++)
+            if (modes[i].infoType == MODE_SOURCE) { modes[i].posX -= ox; modes[i].posY -= oy; }
+
+        r = SetDisplayConfig(np, paths, nm, modes, SDC_APPLY | SDC_USE_SUPPLIED | SDC_SAVE | SDC_ALLOW_CHANGES);
+        if (r != 0) Log.Write($"  ana ekran: {device} ayarlanamadı ({r})");
+        return r == 0;
     }
 }

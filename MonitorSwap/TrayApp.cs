@@ -291,7 +291,17 @@ sealed class TrayApp : ApplicationContext
         // Pencere konumları eski ana ekrana göre kaydedildi; önce ana ekranı geri al.
         if (savedPrimary != null)
         {
-            bool ok = Display.SetPrimary(savedPrimary);
+            // Monitör girişi yeni döndüğünde Windows onu birkaç saniye "bağlı değil" görebiliyor ya da
+            // kaydettiği eski düzeni geri uygulayabiliyor; ana ekran gerçekten geri gelene kadar tekrar dene.
+            bool ok = false;
+            var until = DateTime.Now.AddSeconds(12);
+            int stable = 0;
+            while (DateTime.Now < until && stable < 3)
+            {
+                if (Display.PrimaryDevice() == savedPrimary) { ok = true; stable++; }
+                else { stable = 0; Display.SetPrimary(savedPrimary); }
+                Thread.Sleep(500);
+            }
             Log.Write($"  ana ekran geri alındı -> {savedPrimary}: {ok}");
             savedPrimary = null;
             if (ok && windowsMoved) Thread.Sleep(500);
