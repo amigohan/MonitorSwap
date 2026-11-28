@@ -23,7 +23,7 @@ sealed class SettingsForm : Form
     readonly PillButton btnTest = new("Dene", ButtonKind.Secondary, Glyph.Play);
     readonly SettingRow rowTest;
     readonly MonitorStatus status = new();
-    readonly ToggleSwitch tglAudio = new(), tglRestore = new(), tglMove = new(), tglPanel = new(), tglAuto = new();
+    readonly ToggleSwitch tglAudio = new(), tglRestore = new(), tglMove = new(), tglPrimary = new(), tglPanel = new(), tglAuto = new();
     readonly Picker picker = new();
     readonly HotkeyField hkPc = new(), hkSw = new(), hkToggle = new();
     readonly PillButton btnLog = new("Aç", ButtonKind.Secondary, Glyph.Folder);
@@ -105,6 +105,8 @@ sealed class SettingsForm : Form
         windows.Add(new Card(
             new SettingRow("Pencereleri diğer ekrana taşı",
                 "Ana monitördeki pencereler ikinci ekrana (ör. laptop ekranı) alınır, bilgisayara dönünce eski yerlerine konur.", tglMove),
+            new SettingRow("İkinci ekranı ana ekran yap",
+                "Konsol modunda Windows'un ana ekranı ikinci ekran olur (görev çubuğu, yeni pencereler). Bilgisayara dönünce eski haline gelir.", tglPrimary),
             new SettingRow("Kontrol paneli",
                 "Konsol modunda ikinci ekranın köşesinde \"Bilgisayara dön\" paneli gösterilir.", tglPanel)));
 
@@ -195,6 +197,7 @@ sealed class SettingsForm : Form
         tglAudio.Checked = s.ChangeAudio;
         tglRestore.Checked = s.RestoreAudio;
         tglMove.Checked = s.MoveWindows;
+        tglPrimary.Checked = s.MakeOtherPrimary;
         tglPanel.Checked = s.ShowMiniPanel;
         try { tglAuto.Checked = AppSettings.Autostart; } catch { }
         hkPc.Value = s.HotkeyPc;
@@ -294,6 +297,7 @@ sealed class SettingsForm : Form
         }
         s.RestoreAudio = tglRestore.Checked;
         s.MoveWindows = tglMove.Checked;
+        s.MakeOtherPrimary = tglPrimary.Checked;
         s.ShowMiniPanel = tglPanel.Checked;
         s.HotkeyPc = hkPc.Value;
         s.HotkeySwitch = hkSw.Value;

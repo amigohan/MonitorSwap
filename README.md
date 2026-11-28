@@ -13,10 +13,12 @@ Bir kısayola basıyorsun, monitör konsola geçiyor. Bir daha basıyorsun, bilg
 - `Ctrl+Alt+Shift+2` konsola, `Ctrl+Alt+Shift+1` bilgisayara geçiriyor. İstersen değiştirebilirsin.
 - Konsola geçince ana monitördeki pencereleri laptop ekranına alıyor, dönünce eski yerlerine koyuyor. Böylece Discord falan gözünün önünde kalıyor.
 - Laptop ekranının köşesinde küçük bir "Bilgisayara dön" paneli çıkıyor.
+- İstersen konsol modunda laptop ekranını Windows'un ana ekranı yapıyor; dönünce eski haline getiriyor.
 - Konsolu kapatınca monitör kendiliğinden bilgisayara dönerse bunu fark ediyor, pencereleri geri yerleştiriyor.
 - Geçişlerde kısa okarina sesleri çalıyor. Sesleri kendim ürettim; ayarlardan kısabilir ya da kapatabilirsin.
-- İstersen konsol modunda bilgisayarın sesini başka bir cihaza (kulaklık gibi) aktarıyor.
+- İstersen konsol modunda bilgisayarın kendi sesini (Discord, müzik) başka bir cihaza aktarıyor. Switch'in sesine dokunmuyor.
 - `Ctrl+Alt+Shift+M` efekt seslerini açıp kapatıyor; tepsi menüsünden de yapılabiliyor.
+- Tepsi simgesine çift tıklayınca ayarlar açılıyor.
 - Varsayılan görünüm sade ve koyu. İstersen ayarlardan yeşil-altın, süslü bir "Macera" temasını açabilirsin.
 
 <p align="center">

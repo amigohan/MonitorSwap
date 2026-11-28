@@ -19,7 +19,7 @@
     <Product>Monitor Swap</Product>
     <AssemblyTitle>Monitor Swap</AssemblyTitle>
     <Description>Monitör girişini bilgisayar ile konsol arasında tek tuşla değiştirir.</Description>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Exe'ye derleyen bilgisayarın klasör yolları (kullanıcı adı dahil) gömülmesin -->
     <DebugType>none</DebugType>

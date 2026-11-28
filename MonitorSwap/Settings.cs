@@ -48,6 +48,7 @@ sealed class AppSettings
     public bool RestoreAudio { get; set; } = true;
 
     public bool MoveWindows { get; set; } = true;
+    public bool MakeOtherPrimary { get; set; } = false;
     public bool ShowMiniPanel { get; set; } = true;
 
     public string Theme { get; set; } = "Koyu";      // "Koyu" ya da "Macera" (ayarlardan açılır)

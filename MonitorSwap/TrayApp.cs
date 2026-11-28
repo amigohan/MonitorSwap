@@ -30,6 +30,8 @@ sealed class TrayApp : ApplicationContext
 
     // Switch moduna geçerken yapılan değişiklikler (geri almak için). Yalnızca arka plan işinde, busy=1 iken değişir.
     bool windowsMoved, audioChanged;
+    volatile bool taskbarAutoHide;
+    string savedPrimary; // konsol modunda ana ekran değiştirildiyse eski ana ekran
     string savedAudioConsole, savedAudioComm;
 
     public TrayApp(bool autostart)
@@ -55,7 +57,30 @@ sealed class TrayApp : ApplicationContext
         });
 
         tray = new NotifyIcon { Icon = iconUnknown, Text = "Monitor Swap", ContextMenuStrip = menu, Visible = true };
-        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowTrayMenu(); };
+        // Tek tıklama menüyü açar; çift tıklamada menü açılmasın diye çift tıklama süresi kadar beklenir.
+        var clickTimer = new System.Windows.Forms.Timer { Interval = SystemInformation.DoubleClickTime };
+        clickTimer.Tick += (_, _) => { clickTimer.Stop(); if (openSettings == null) ShowTrayMenu(); };
+        // Windows çift tıklamanın ikinci tıklamasını bazen ayrıca "tıklama" olarak da gönderiyor; onu da yakala.
+        var lastDouble = DateTime.MinValue;
+        void OnDouble()
+        {
+            clickTimer.Stop();
+            lastDouble = DateTime.Now;
+            OpenSettings();
+        }
+        tray.MouseClick += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if ((DateTime.Now - lastDouble).TotalMilliseconds < SystemInformation.DoubleClickTime * 2) return;
+            if (clickTimer.Enabled) { OnDouble(); return; }
+            clickTimer.Start();
+        };
+        tray.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if ((DateTime.Now - lastDouble).TotalMilliseconds < SystemInformation.DoubleClickTime * 2) return;
+            OnDouble();
+        };
 
         // Açılış ekranı (Windows açılırken kendiliğinden başlatıldıysa gösterilmez)
         bool splash = !autostart && !firstRun && settings.ShowSplash;
@@ -149,10 +174,15 @@ sealed class TrayApp : ApplicationContext
         Log.Write($"Go({target}, ddc={sendDdc}) başladı, mevcut mod={mode}");
         pollPausedUntil = DateTime.Now.AddSeconds(10);
         var s = settings;
+        bool leavingPc = target == Mode.Switch && mode != Mode.Switch;
 
         RunBg(() =>
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            // Windows geçiş sırasında otomatik gizlemeyi kapatabiliyor; asıl durumu geçişten önce kaydet.
+            if (leavingPc) taskbarAutoHide = Taskbar.IsAutoHide();
+            bool restoreTaskbar = target == Mode.Pc && taskbarAutoHide;
+            Task.Run(() => { try { Taskbar.Guard(restoreTaskbar); } catch (Exception ex) { Log.Write("  görev çubuğu: " + ex.Message); } });
             if (sendDdc)
             {
                 bool ddcOk = Ddc.SetInput(target == Mode.Switch ? s.SwitchInput : s.PcInput);
@@ -216,6 +246,18 @@ sealed class TrayApp : ApplicationContext
                 windowsMoved = true;
             }
         }
+        if (s.MakeOtherPrimary && savedPrimary == null)
+        {
+            var (_, _, otherDev) = Ddc.Layout();
+            string current = Display.PrimaryDevice();
+            if (otherDev != null && current != null && otherDev != current)
+            {
+                bool ok = Display.SetPrimary(otherDev);
+                Log.Write($"  ana ekran -> {otherDev}: {ok}");
+                if (ok) savedPrimary = current;
+                else warn = "İkinci ekran ana ekran yapılamadı.";
+            }
+        }
         if (s.ChangeAudio && !audioChanged && !string.IsNullOrEmpty(s.SwitchAudioId))
         {
             savedAudioConsole = Audio.GetDefaultId(Audio.RoleConsole);
@@ -246,6 +288,14 @@ sealed class TrayApp : ApplicationContext
     /// <summary>Arka planda: Switch modunda yapılan değişiklikleri geri al.</summary>
     string RevertSwitchSide(AppSettings s)
     {
+        // Pencere konumları eski ana ekrana göre kaydedildi; önce ana ekranı geri al.
+        if (savedPrimary != null)
+        {
+            bool ok = Display.SetPrimary(savedPrimary);
+            Log.Write($"  ana ekran geri alındı -> {savedPrimary}: {ok}");
+            savedPrimary = null;
+            if (ok && windowsMoved) Thread.Sleep(500);
+        }
         if (windowsMoved)
         {
             var (_, other, _) = Ddc.Layout();
