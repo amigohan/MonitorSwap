@@ -438,7 +438,7 @@ sealed class MiniPanel : FloatingForm
     public MiniPanel()
     {
         btn.BackColor = Pal.Surface;
-        close.BackColor = Pal.Surface;
+        close.BackColor = Pal.Aero ? Color.Transparent : Pal.Surface; // Aero başlık şeridi altında görünsün
         Volume.BackColor = Pal.Surface;
         btn.TabStop = false;
         btn.Click += (_, _) => BackToPc?.Invoke();
@@ -503,6 +503,7 @@ sealed class MiniPanel : FloatingForm
         var g = e.Graphics;
         Aero.Background(g, this, Pal.Surface);
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        Aero.Header(g, ClientRectangle, S(64), Sf(8));
         Ornament.Corners(g, ClientRectangle, S(6), S(12), Sf(1.4f));
 
         // Amblem (konsol modunda kırmızı halkalı)
@@ -535,7 +536,7 @@ sealed class MiniPanel : FloatingForm
         float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
         double breath = (Math.Sin(phase * 2 * Math.PI / 2.4) + 1) / 2; // 2,4 sn'lik nefes
         float core = Sf(4.5f + (float)breath * 1.2f);
-        Color light = Pal.Aero ? Pal.C(0x2FB4EE) : Pal.Adventure ? Pal.C(0xCFF7E6) : Pal.C(0xD6E6FF);
+        Color light = Pal.Adventure ? Pal.C(0xCFF7E6) : Pal.C(0xD6E6FF);
         for (int i = 5; i >= 1; i--)
         {
             float rad = core + Sf(i * 2.2f) * (0.85f + (float)breath * 0.3f);
@@ -610,8 +611,9 @@ sealed class Splash : FloatingForm
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        Aero.Background(g, this, Pal.Aero ? Pal.Bg : Pal.Surface);
+        Aero.Background(g, this, Pal.Surface);
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        Aero.Panel(g, this, new RectangleF(S(14), S(130), Width - S(28), S(106)), Sf(8));
         Ornament.Corners(g, ClientRectangle, S(8), S(18), Sf(1.6f));
 
         float size = S(104);
@@ -667,7 +669,7 @@ sealed class Osd : FloatingForm
         bool warn = color.ToArgb() == Pal.Switch.ToArgb() || color.ToArgb() == Pal.Warning.ToArgb();
         Color tint = warn ? Pal.Warning : color;
         var badge = new RectangleF(S(16), (Height - S(30)) / 2f, S(30), S(30));
-        Draw.Fill(g, Pal.Mix(Pal.Surface, tint, 0.18f), badge, S(15));
+        if (!Pal.Aero) Draw.Fill(g, Pal.Mix(Pal.Surface, tint, 0.18f), badge, S(15));
         Draw.Icon(g, warn ? Glyph.Warning : Glyph.Info, 11f, DeviceDpi, Rectangle.Round(badge), Pal.Lighten(tint, 0.15f));
         int h = Draw.WrappedHeight(text, Fonts.Body(DeviceDpi), TextWidth);
         Draw.Wrapped(g, text, Fonts.Body(DeviceDpi), new Rectangle(S(58), (Height - h) / 2, TextWidth, h + 2), Pal.Text);

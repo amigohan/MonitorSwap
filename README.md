@@ -20,7 +20,7 @@ Bir kısayola basıyorsun, monitör konsola geçiyor. Bir daha basıyorsun, bilg
 - `Ctrl+Alt+Shift+M` efekt seslerini açıp kapatıyor; tepsi menüsünden de yapılabiliyor.
 - Tepsi simgesine çift tıklayınca ayarlar açılıyor.
 - **Ayarlar → Genel → Güncelle** yeni sürümü indirip uygulamayı yeniden başlatıyor.
-- Varsayılan görünüm sade ve koyu. İstersen ayarlardan yeşil-altın, süslü "Macera" ya da parlak, camsı "Frutiger Aero" temasını seçebilirsin.
+- Varsayılan görünüm sade ve koyu. İstersen ayarlardan yeşil-altın, süslü "Macera" ya da tropik deniz görseli üstünde cam panelli "Frutiger Aero" temasını seçebilirsin.
 
 <p align="center">
   <img src="docs/macera-ayarlar-genel.png" width="720" alt="Macera teması açıkken ayarlar">

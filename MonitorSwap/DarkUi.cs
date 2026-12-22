@@ -9,7 +9,7 @@ namespace MonitorSwap;
 // =====================================================================
 
 /// <summary>
-/// Renk paleti. Üç tema var: "Koyu" (nötr gri), "Macera" (orman yeşili, altın) ve "Aero" (Frutiger Aero: açık, camsı mavi-yeşil).
+/// Renk paleti. Üç tema var: "Koyu" (nötr gri), "Macera" (orman yeşili, altın) ve "Aero" (Frutiger Aero: fotoğraf üstünde buzlu cam).
 /// Ana metin rengi her temada yüzeylerin üstünde en az 7:1 kontrast verir.
 /// Tema uygulama açılırken ya da ayarlar kaydedilince <see cref="Apply"/> ile seçilir.
 /// </summary>
@@ -30,6 +30,8 @@ static class Pal
     public static Color Gold, GoldDim;
     public static bool Adventure { get; private set; }
     public static bool Aero { get; private set; }
+    /// <summary>Aero jel butonlarının koyu yeşili ve grisi (üstlerinde beyaz yazı okunur).</summary>
+    public static readonly Color GelGreen = C(0x23841A), GelGray = C(0x46565A);
 
     static Pal() => Apply("Macera");
 
@@ -39,13 +41,14 @@ static class Pal
         Adventure = !Aero && theme != "Koyu";
         if (Aero)
         {
-            Bg = C(0xD6F1FC); Sidebar = C(0xE2F5FD); Surface = C(0xF6FCFF); SurfaceHi = C(0xDDEFF8);
-            Hover = C(0xC9E8F8); Pressed = C(0xB2DCF2); Border = C(0xB5D9EA); BorderHi = C(0x86BBD6);
-            Text = C(0x0A2C45); TextDim = C(0x2B4F68); TextMuted = C(0x4C6B80);
-            Accent = C(0x0A73BE); OnAccent = Color.White;
-            Pc = C(0x0A73BE); Switch = C(0xCF3344);
-            Success = C(0x1F7A32); Warning = C(0x9A5200); Neutral = C(0x5F7C8E);
-            Gold = C(0x0A73BE); GoldDim = C(0x86BBD6);
+            // Yarı saydam beyazlar camın üstüne ikinci bir cam katmanı gibi biner.
+            Bg = C(0x16222E); Sidebar = C(0x0C2C50); Surface = C(0x1A2938); SurfaceHi = White(38);
+            Hover = White(62); Pressed = White(86); Border = White(48); BorderHi = White(125);
+            Text = C(0xF0FCFF); TextDim = C(0xD3E3E4); TextMuted = C(0xB4C8C9);
+            Accent = C(0x7ED321); OnAccent = Color.White;
+            Pc = C(0x0078D7); Switch = C(0xD2333F);
+            Success = C(0x8FE636); Warning = C(0xFFD24A); Neutral = C(0xA9BDBE);
+            Gold = C(0x9FEA55); GoldDim = White(110);
         }
         else if (Adventure)
         {
@@ -71,7 +74,9 @@ static class Pal
 
     public static Color C(int rgb) => Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
 
-    public static Color Mix(Color a, Color b, float t) => Color.FromArgb(
+    static Color White(int alpha) => Color.FromArgb(alpha, 255, 255, 255);
+
+    public static Color Mix(Color a, Color b, float t) => Color.FromArgb((int)(a.A + (b.A - a.A) * t),
         (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 
     public static Color Lighten(Color c, float t) => Mix(c, Color.White, t);
@@ -134,12 +139,12 @@ static class Fonts
     static string Heading => Pal.Adventure && adventureFamily != null ? AdventureName : DisplayFamily;
     static float HeadingScale => Pal.Adventure && adventureFamily != null ? 1.08f : 1f;
 
-    public static Font Body(int dpi) => Get(Text, 10.5f, dpi);
-    public static Font BodySemi(int dpi) => Get(TextSemi, 10.5f, dpi);
-    public static Font Caption(int dpi) => Get(Text, 9.25f, dpi);
+    public static Font Body(int dpi) => Get(Pal.Aero ? "Segoe UI" : Text, 10.5f, dpi);
+    public static Font BodySemi(int dpi) => Get(Pal.Aero ? "Segoe UI Semibold" : TextSemi, 10.5f, dpi);
+    public static Font Caption(int dpi) => Get(Pal.Aero ? "Segoe UI" : Text, 9.25f, dpi);
     public static Font CaptionSemi(int dpi) => Get(TextSemi, 9f, dpi);
     public static Font Subtitle(int dpi) => Pal.Adventure && adventureFamily != null ? Get(AdventureName, 13.5f, dpi) : Get(TextSemi, 13f, dpi);
-    public static Font Title(int dpi) => Get(Heading, 20f * HeadingScale, dpi);
+    public static Font Title(int dpi) => Get(Heading, (Pal.Aero ? 16f : 20f) * HeadingScale, dpi);
     public static Font Display(float pt, int dpi) => Get(Heading, pt * HeadingScale, dpi);
     public static Font Icon(float pt, int dpi) => Get(Icons, pt, dpi);
 }
@@ -183,6 +188,14 @@ static class Draw
         g.DrawPath(pen, p);
     }
 
+    /// <summary>Kart yüzeyi: düz renk ve ince kenar, Aero'da cam.</summary>
+    public static void Surface(Graphics g, RectangleF r, float rad)
+    {
+        if (Pal.Aero) { Aero.Card(g, r, rad); return; }
+        Fill(g, Pal.Surface, r, rad);
+        Stroke(g, Pal.Border, r, rad);
+    }
+
     const TextFormatFlags Base = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
     public static void Text(Graphics g, string s, Font f, Rectangle r, Color c,
@@ -202,8 +215,15 @@ static class Draw
     }
 
     public static void Icon(Graphics g, string glyph, float pt, int dpi, Rectangle r, Color c)
-        => TextRenderer.DrawText(g, glyph, Fonts.Icon(pt, dpi), r, c,
+    {
+        if (Pal.Aero)
+        {
+            float size = Math.Min(Math.Min(r.Width, r.Height), pt * dpi / 72f * 1.75f);
+            if (AeroIcons.TryDraw(g, glyph, new RectangleF(r.X + (r.Width - size) / 2, r.Y + (r.Height - size) / 2, size, size))) return;
+        }
+        TextRenderer.DrawText(g, glyph, Fonts.Icon(pt, dpi), r, c,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | Base);
+    }
 
     /// <summary>Klavye tuşu görünümünde küçük etiketler çizer; kapladığı genişliği döndürür.</summary>
     public static int KeyChips(Graphics g, IEnumerable<string> keys, int x, int centerY, int dpi, bool measureOnly = false)
@@ -218,15 +238,63 @@ static class Draw
             if (!measureOnly)
             {
                 var r = new Rectangle(x, centerY - h / 2, w, h);
-                Fill(g, Pal.Aero ? Pal.BorderHi : Pal.C(0x24262D), r, 5 * s);                                          // alt kenar (tuş derinliği)
-                Fill(g, Pal.Aero ? Pal.Surface : Pal.C(0x383B46), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s); // tuş yüzü
-                Stroke(g, Pal.Aero ? Pal.BorderHi : Pal.C(0x4A4E5A), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s);
+                if (Pal.Aero) Aero.Button(g, r, 4 * s, Pal.GelGray);
+                else
+                {
+                    Fill(g, Pal.C(0x24262D), r, 5 * s);                                          // alt kenar (tuş derinliği)
+                    Fill(g, Pal.C(0x383B46), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s); // tuş yüzü
+                    Stroke(g, Pal.C(0x4A4E5A), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s);
+                }
                 Text(g, k, font, new Rectangle(r.X, r.Y, r.Width, r.Height - (int)(1 * s)), Pal.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
             x += w + gap;
         }
         return x > start ? x - start - gap : 0;
+    }
+}
+
+/// <summary>Aero başlığındaki küçültme ve kapatma düğmeleri (Windows 7 biçimi: üst kenardan sarkar, kapatma kırmızıdır).</summary>
+sealed class CaptionButton : DControl
+{
+    readonly bool close;
+
+    public CaptionButton(bool close)
+    {
+        this.close = close;
+        BackColor = Color.Transparent;
+        AccessibleName = close ? "Kapat" : "Simge durumuna küçült";
+        AccessibleRole = AccessibleRole.PushButton;
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        var form = FindForm();
+        if (close) form.Close(); else form.WindowState = FormWindowState.Minimized;
+    }
+
+    protected override void Render(Graphics g)
+    {
+        // Üst köşeler ve iki düğmenin birleştiği kenar kontrolün dışında kalır, böylece tek parça görünürler.
+        float rad = Sf(5);
+        var r = new RectangleF(close ? -rad : 0, -rad, Width + rad - 1, Height + rad - 1);
+        if (!close) r.Width += 1;
+        Color c = close ? Pal.C(hover ? 0xE2452C : 0xB5341F) : Pal.C(hover ? 0x2FA0E8 : 0x2A5F92);
+        Aero.Button(g, r, rad, c, pressed: pressed);
+        if (close) using (var line = new Pen(Color.FromArgb(150, Color.Black))) g.DrawLine(line, 0.5f, 0, 0.5f, Height - 2);
+
+        float cx = (Width - 1) / 2f, cy = (Height - 1) / 2f, a = Sf(3.6f);
+        foreach (var (color, width) in new[] { (Color.FromArgb(190, 0x10, 0x1C, 0x2A), 4f), (Color.White, 2f) }) // koyu dış hat, beyaz işaret
+        {
+            using var pen = new Pen(color, Sf(width)) { StartCap = LineCap.Square, EndCap = LineCap.Square };
+            if (close)
+            {
+                g.DrawLine(pen, cx - a, cy - a, cx + a, cy + a);
+                g.DrawLine(pen, cx + a, cy - a, cx - a, cy + a);
+            }
+            else g.DrawLine(pen, cx - a, cy + a * 0.6f, cx + a, cy + a * 0.6f);
+        }
     }
 }
 
@@ -239,8 +307,8 @@ static class Dwm
 
     public static void DarkTitle(IntPtr hwnd, Color caption)
     {
-        int dark = Pal.Aero ? 0 : 1, cap = Bgr(caption), text = Bgr(Pal.Text), border = Bgr(Pal.Border);
-        DwmSetWindowAttribute(hwnd, 20, ref dark, 4);     // DWMWA_USE_IMMERSIVE_DARK_MODE
+        int one = 1, cap = Bgr(caption), text = Bgr(Pal.Text), border = Bgr(Pal.Border);
+        DwmSetWindowAttribute(hwnd, 20, ref one, 4);     // DWMWA_USE_IMMERSIVE_DARK_MODE
         DwmSetWindowAttribute(hwnd, 35, ref cap, 4);     // DWMWA_CAPTION_COLOR
         DwmSetWindowAttribute(hwnd, 36, ref text, 4);    // DWMWA_TEXT_COLOR
         DwmSetWindowAttribute(hwnd, 34, ref border, 4);  // DWMWA_BORDER_COLOR
@@ -279,6 +347,16 @@ abstract class DControl : Control
     protected int S(float v) => (int)Math.Round(v * DeviceDpi / 96f);
     protected float Sf(float v) => v * DeviceDpi / 96f;
 
+    /// <summary>Aero'da pencere bu yükseklikteki üst şeritten tutulup taşınır (Windows çubuğu yok).</summary>
+    protected virtual int DragHeight => 0;
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        // WM_NCHITTEST -> HTTRANSPARENT: fare olayı alttaki pencereye geçer, o da başlık çubuğu gibi davranır.
+        if (m.Msg == 0x84 && Pal.Aero && DragHeight > 0 && PointToClient(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))).Y < DragHeight) m.Result = -1;
+    }
+
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; pressed = false; Invalidate(); }
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } }
@@ -299,7 +377,7 @@ abstract class DControl : Control
     protected abstract void Render(Graphics g);
 
     /// <summary>Devre dışıyken renkleri arka plana doğru soldurur.</summary>
-    protected Color En(Color c) => Enabled ? c : Pal.Mix(c, BackColor.A == 255 ? BackColor : Pal.Surface, 0.55f);
+    protected Color En(Color c) => Enabled ? c : Pal.Mix(c, BackColor.A == 255 ? BackColor : Pal.Surface, Pal.Aero ? 0.3f : 0.55f);
 
     protected void FocusRing(Graphics g, RectangleF r, float rad)
     {
@@ -441,8 +519,8 @@ sealed class Segmented : DControl, IPreferred
             Color text = Pal.TextDim;
             if (i == selected)
             {
-                Draw.Fill(g, En(SelectedColor), sr, Sf(6));
-                Aero.Gloss(g, sr, Sf(6));
+                if (Pal.Aero) Aero.Button(g, sr, Sf(4), En(SelectedColor == Pal.Accent ? Pal.GelGreen : SelectedColor));
+                else Draw.Fill(g, En(SelectedColor), sr, Sf(6));
                 text = Color.White;
             }
             else if (i == hot && Enabled)
@@ -485,7 +563,7 @@ sealed class PillButton : DControl, IPreferred, IButtonControl
         {
             int w = Draw.Measure(Text, Fonts.BodySemi(DeviceDpi)).Width + S(36);
             if (IconGlyph != null) w += S(24);
-            return new Size(Math.Max(w, S(MinWidth)), S(38));
+            return new Size(Math.Max(w, S(MinWidth)), S(Pal.Aero ? 32 : 38));
         }
     }
 
@@ -507,19 +585,21 @@ sealed class PillButton : DControl, IPreferred, IButtonControl
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        float rad = Pal.Aero ? Height / 2f : Sf(8);
+        float rad = Sf(Pal.Aero ? 5 : 8);
         Color fg = Pal.Text;
         switch (Kind)
         {
             case ButtonKind.Primary:
                 var bg = pressed ? Pal.Darken(AccentColor, 0.12f) : hover ? Pal.Lighten(AccentColor, 0.1f) : AccentColor;
-                Draw.Fill(g, En(bg), r, rad);
-                Aero.Gloss(g, r, rad);
+                if (Pal.Aero) Aero.Button(g, r, rad, En(Pal.GelGreen), hover, pressed);
+                else Draw.Fill(g, En(bg), r, rad);
                 fg = Color.White;
+                break;
+            case ButtonKind.Secondary when Pal.Aero:
+                Aero.Button(g, r, rad, En(Pal.GelGray), hover && Enabled, pressed);
                 break;
             case ButtonKind.Secondary:
                 Draw.Fill(g, En(pressed ? Pal.Pressed : hover ? Pal.Hover : Pal.SurfaceHi), r, rad);
-                Aero.Gloss(g, r, rad);
                 Draw.Stroke(g, En(Pal.BorderHi), r, rad);
                 break;
             case ButtonKind.Ghost:
@@ -534,6 +614,7 @@ sealed class PillButton : DControl, IPreferred, IButtonControl
         int x = (Width - tw - iw) / 2;
         if (IconGlyph != null)
             Draw.Icon(g, IconGlyph, 10.5f, DeviceDpi, new Rectangle(x, 0, S(18), Height), En(fg));
+        if (Pal.Aero && Enabled) Draw.Text(g, Text, font, new Rectangle(x + iw, 1, tw + S(2), Height), Pal.C(0x0A1410)); // yazı gölgesi
         Draw.Text(g, Text, font, new Rectangle(x + iw, 0, tw + S(2), Height), En(fg));
         FocusRing(g, r, rad);
     }
@@ -660,7 +741,7 @@ sealed class Slider : DControl
         Draw.Fill(g, En(Pal.Accent), new RectangleF(pad, cy - Sf(3), x - pad, Sf(6)), Sf(3));
         float r = Sf(8);
         Draw.Fill(g, En(hover || dragging ? Pal.Lighten(Pal.Accent, 0.25f) : Pal.Lighten(Pal.Accent, 0.12f)), new RectangleF(x - r, cy - r, r * 2, r * 2), r);
-        Aero.Gloss(g, new RectangleF(x - r, cy - r, r * 2, r * 2), r);
+        if (Pal.Aero) Aero.Button(g, new RectangleF(x - r, cy - r, r * 2, r * 2), r, En(Pal.C(0x9FB0B5)), hover || dragging);
         Draw.Stroke(g, En(Pal.Surface), new RectangleF(x - r, cy - r, r * 2, r * 2), r, Sf(2));
         if (Focused && ShowFocusCues) Draw.Stroke(g, Pal.Lighten(Pal.Accent, 0.3f), new RectangleF(x - r - 2, cy - r - 2, r * 2 + 4, r * 2 + 4), r + 2, 1.5f);
     }
@@ -702,10 +783,13 @@ sealed class VolumeEditor : DControl, IPreferred
 /// <summary>Koyu, yuvarlak köşeli metin kutusu.</summary>
 sealed class TextField : DControl, IPreferred
 {
+    // Windows metin kutusu saydam olamıyor; Aero'da alanın tamamı düz renk.
+    static Color FieldColor => Pal.Aero ? Pal.Surface : Pal.SurfaceHi;
+
     readonly TextBox box = new()
     {
         BorderStyle = BorderStyle.None,
-        BackColor = Pal.SurfaceHi,
+        BackColor = FieldColor,
         ForeColor = Pal.Text,
         MaxLength = 30,
     };
@@ -742,7 +826,7 @@ sealed class TextField : DControl, IPreferred
     {
         var r = new RectangleF(0, 0, Width, Height);
         bool active = box.Focused;
-        Draw.Fill(g, Pal.SurfaceHi, r, Sf(8));
+        Draw.Fill(g, FieldColor, r, Sf(8));
         Draw.Stroke(g, active ? Pal.Accent : hover ? Pal.Lighten(Pal.BorderHi, 0.1f) : Pal.BorderHi, r, Sf(8), active ? Sf(1.5f) : 1f);
     }
 }
@@ -925,7 +1009,7 @@ sealed class SettingRow : DControl
         int dh = Draw.WrappedHeight(description, Fonts.Caption(DeviceDpi), tw);
         int textH = th + (dh > 0 ? dh + S(3) : 0);
         var es = EditorSize;
-        int h = Math.Max(textH, es.Height) + S(15) * 2;
+        int h = Math.Max(textH, es.Height) + S(Pal.Aero ? 11 : 15) * 2;
         Height = h;
         Width = width;
         editor?.SetBounds(width - Pad - es.Width, (h - es.Height) / 2, es.Width, es.Height);
@@ -984,8 +1068,7 @@ sealed class Card : DControl, IBlock
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        Draw.Fill(g, Aero.Glass(Pal.Surface), r, Sf(10));
-        Draw.Stroke(g, Pal.Border, r, Sf(10));
+        Draw.Surface(g, r, Sf(10));
         Ornament.Corners(g, ClientRectangle, S(4), S(10), Sf(1.2f));
         using var pen = new Pen(Pal.Border, 1);
         for (int i = 0; i < rows.Count - 1; i++)
@@ -1023,7 +1106,7 @@ sealed class Callout : DControl, IBlock
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        Draw.Fill(g, Pal.Mix(Pal.Bg, Tint, 0.09f), r, Sf(10));
+        Draw.Fill(g, Pal.Aero ? Color.FromArgb(40, kind == CalloutKind.Warning ? Tint : Color.White) : Pal.Mix(Pal.Bg, Tint, 0.09f), r, Sf(10));
         Draw.Stroke(g, Pal.Mix(Pal.Border, Tint, 0.35f), r, Sf(10));
         Draw.Icon(g, kind == CalloutKind.Warning ? Glyph.Warning : Glyph.Info, 12f, DeviceDpi,
             new Rectangle(S(14), S(13), S(22), S(22)), Tint);
@@ -1055,8 +1138,13 @@ sealed class Page : DControl
         Controls.Add(block);
     }
 
-    int HeaderHeight(int w) => S(30) + Draw.Measure(Title, Fonts.Title(DeviceDpi)).Height + S(6) +
+    int TitleTop => S(Pal.Aero ? 20 : 30);
+
+    int HeaderHeight(int w) => TitleTop + Draw.Measure(Title, Fonts.Title(DeviceDpi)).Height + S(6) +
                                Draw.WrappedHeight(Subtitle, Fonts.Body(DeviceDpi), w) + S(22);
+
+    int HeaderBottom => S(8) + HeaderHeight(Width - S(64)) - S(22);
+    protected override int DragHeight => HeaderBottom;
 
     public void Relayout()
     {
@@ -1078,10 +1166,13 @@ sealed class Page : DControl
     protected override void Render(Graphics g)
     {
         int pad = S(32), w = Width - pad * 2;
+        var panel = new RectangleF(S(4), S(8), Width - S(12), Height - S(8));
+        Aero.Panel(g, this, panel, Sf(8));
+        Aero.Header(g, panel, HeaderHeight(w) - S(22), Sf(8));
         var ft = Fonts.Title(DeviceDpi);
         int th = Draw.Measure(Title, ft).Height;
-        Draw.Text(g, Title, ft, new Rectangle(pad, S(30), w, th + S(2)), Pal.Adventure ? Pal.Gold : Pal.Text);
-        Draw.Wrapped(g, Subtitle, Fonts.Body(DeviceDpi), new Rectangle(pad, S(30) + th + S(6), w, S(60)), Pal.TextDim);
+        Draw.Text(g, Title, ft, new Rectangle(pad, TitleTop, w, th + S(2)), Pal.Adventure ? Pal.Gold : Pal.Text);
+        Draw.Wrapped(g, Subtitle, Fonts.Body(DeviceDpi), new Rectangle(pad, TitleTop + th + S(6), w, S(60)), Pal.TextDim);
         if (Pal.Adventure) Ornament.Divider(g, pad, HeaderHeight(w) - S(11), w, DeviceDpi / 96f);
     }
 }

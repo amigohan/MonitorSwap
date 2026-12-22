@@ -14,6 +14,7 @@ sealed class SettingsForm : Form
     readonly Sidebar sidebar = new();
     readonly List<Page> pages = new();
     readonly Footer footer = new();
+    readonly CaptionButton btnMinimize = new(close: false), btnClose = new(close: true); // yalnızca Aero'da
 
     // Kontroller
     List<uint> inputCodes = new();
@@ -41,7 +42,7 @@ sealed class SettingsForm : Form
         s = current.Clone();
         Text = "Monitor Swap – Ayarlar";
         Icon = IconFactory.App();
-        FormBorderStyle = FormBorderStyle.FixedSingle;
+        FormBorderStyle = Pal.Aero ? FormBorderStyle.None : FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         MinimizeBox = true;
         StartPosition = FormStartPosition.CenterScreen;
@@ -149,6 +150,7 @@ sealed class SettingsForm : Form
     {
         for (int i = 0; i < pages.Count; i++) pages[i].Visible = i == index;
         sidebar.Selected = index;
+        if (Pal.Aero) pages[index].Controls.AddRange(new Control[] { btnMinimize, btnClose });
         pages[index].Relayout();
     }
 
@@ -171,12 +173,33 @@ sealed class SettingsForm : Form
         sidebar.SetBounds(0, 0, sw, ClientSize.Height);
         footer.SetBounds(sw, ClientSize.Height - fh, ClientSize.Width - sw, fh);
         foreach (var p in pages) p.SetBounds(sw, 0, ClientSize.Width - sw, ClientSize.Height - fh);
+        btnClose.SetBounds(ClientSize.Width - sw - S(16) - S(50), S(8) + 1, S(50), S(22));
+        btnMinimize.SetBounds(btnClose.Left - S(32), btnClose.Top, S(32), btnClose.Height);
+    }
+
+    // Aero'da Windows çubuğu yok; görev çubuğundan küçültme ve Alt+Boşluk menüsü yine çalışsın.
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            if (Pal.Aero) cp.Style |= 0x20000 | 0x80000; // WS_MINIMIZEBOX | WS_SYSMENU
+            return cp;
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (Pal.Aero && m.Msg == 0xA3) return; // WM_NCLBUTTONDBLCLK: boyut sabit, çift tık büyütmesin
+        base.WndProc(ref m);
+        if (Pal.Aero && m.Msg == 0x84 && m.Result == 1) m.Result = 2; // HTCLIENT -> HTCAPTION: başlıktan tutup taşı
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        Dwm.DarkTitle(Handle, Pal.Sidebar);
+        if (Pal.Aero) Dwm.Rounded(Handle, border: Pal.Sidebar);
+        else Dwm.DarkTitle(Handle, Pal.Sidebar);
     }
 
     // ---------------- Değerler ----------------
@@ -366,6 +389,8 @@ sealed class Sidebar : DControl
 
     public Sidebar() { BackColor = Pal.Sidebar; }
 
+    protected override int DragHeight => S(84);
+
     public void SetPages(IList<Page> pages)
     {
         for (int i = 0; i < pages.Count; i++)
@@ -397,13 +422,17 @@ sealed class Sidebar : DControl
         int y = S(118);
         foreach (var n in items)
         {
-            n.SetBounds(S(10), y, Width - S(20), S(42));
+            n.SetBounds(S(14), y, Width - S(24), S(42));
             y += S(46);
         }
     }
 
     protected override void Render(Graphics g)
     {
+        var panel = new RectangleF(S(8), S(8), Width - S(12), Height - S(16));
+        Aero.Panel(g, this, panel, Sf(8));
+        Aero.Header(g, panel, S(76), Sf(8));
+
         // Logo
         IconFactory.DrawEmblem(g, new RectangleF(S(14), S(18), S(52), S(52)));
         Draw.Text(g, "Monitor Swap", Fonts.Subtitle(DeviceDpi), new Rectangle(S(72), S(22), Width - S(80), S(26)), Pal.Adventure ? Pal.Gold : Pal.Text);
@@ -415,8 +444,8 @@ sealed class Sidebar : DControl
         Draw.Text(g, text, Fonts.Caption(DeviceDpi), new Rectangle(S(86), S(44), Width - S(92), S(22)), Pal.TextDim);
 
         using var pen = new Pen(Pal.Border);
-        g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
-        g.DrawLine(pen, S(20), S(92), Width - S(20), S(92));
+        if (!Pal.Aero) g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
+        if (!Pal.Aero) g.DrawLine(pen, S(20), S(92), Width - S(20), S(92));
     }
 }
 
@@ -442,7 +471,18 @@ sealed class NavItem : DControl
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        if (selected) Draw.Fill(g, Pal.Aero ? Pal.Surface : Pal.SurfaceHi, r, Sf(8));
+        if (Pal.Aero)
+        {
+            if (selected) Aero.Button(g, r, Sf(5), Pal.C(0x2E4A3A), glow: true);
+            else if (hover) Aero.Button(g, r, Sf(5), Pal.C(0x33403E));
+            Draw.Icon(g, glyph, 13f, DeviceDpi, new Rectangle(S(9), 0, S(30), Height), Pal.Text);
+            var font = selected ? Fonts.BodySemi(DeviceDpi) : Fonts.Body(DeviceDpi);
+            var tr = new Rectangle(S(48), 0, Width - S(52), Height);
+            if (selected) Draw.Text(g, Text, font, tr with { Y = 1 }, Pal.C(0x0A1410)); // yazı gölgesi
+            Draw.Text(g, Text, font, tr, Pal.Text);
+            return;
+        }
+        if (selected) Draw.Fill(g, Pal.SurfaceHi, r, Sf(8));
         else if (hover) Draw.Fill(g, Pal.Mix(Pal.Sidebar, Pal.Hover, 0.7f), r, Sf(8));
         if (selected) Draw.Fill(g, Pal.Accent, new RectangleF(0, Height * 0.28f, Sf(3), Height * 0.44f), Sf(1.5f));
 
@@ -480,14 +520,13 @@ sealed class MonitorStatus : DControl, IBlock
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        Draw.Fill(g, Aero.Glass(Pal.Surface), r, Sf(10));
-        Draw.Stroke(g, Pal.Border, r, Sf(10));
+        Draw.Surface(g, r, Sf(10));
 
         bool ok = model != null;
         Color tint = !loaded ? Pal.Neutral : ok ? Pal.Accent : Pal.Warning;
         var icon = new RectangleF(S(18), (Height - S(48)) / 2f, S(48), S(48));
-        Draw.Fill(g, Pal.Mix(Pal.Surface, tint, 0.16f), icon, Sf(12));
-        Draw.Icon(g, Glyph.Monitor, 17f, DeviceDpi, Rectangle.Round(icon), Pal.Lighten(tint, 0.2f));
+        if (!Pal.Aero) Draw.Fill(g, Pal.Mix(Pal.Surface, tint, 0.16f), icon, Sf(12));
+        Draw.Icon(g, Glyph.Monitor, Pal.Aero ? 21f : 17f, DeviceDpi, Rectangle.Round(icon), Pal.Lighten(tint, 0.2f));
 
         string title = !loaded ? "Monitör aranıyor…" : ok ? model : "DDC/CI monitör bulunamadı";
         string sub = !loaded ? "Biraz bekle" : ok ? "DDC/CI bağlantısı çalışıyor" : "Monitörün menüsünde DDC/CI açık olmalı";
@@ -545,11 +584,10 @@ sealed class Footer : DControl
     protected override void Render(Graphics g)
     {
         using var pen = new Pen(Pal.Border);
-        g.DrawLine(pen, 0, 0, Width, 0);
+        if (Pal.Aero) Aero.Panel(g, this, new RectangleF(S(4), S(8), Width - S(12), Height - S(16)), Sf(8));
+        else g.DrawLine(pen, 0, 0, Width, 0);
         if (error != null)
         {
-            // Aero'da yazı çimenlerin üstünde okunmaz; altına açık bir zemin koy.
-            if (Pal.Aero) Draw.Fill(g, Pal.Surface, new RectangleF(S(20), S(18), Cancel.Left - S(30), Height - S(36)), Sf(10));
             Draw.Icon(g, Glyph.Warning, 11f, DeviceDpi, new Rectangle(S(30), 0, S(20), Height), Pal.Warning);
             Draw.Text(g, error, Fonts.Body(DeviceDpi), new Rectangle(S(58), 0, Cancel.Left - S(70), Height), Pal.Warning);
         }

@@ -19,7 +19,7 @@
     <Product>Monitor Swap</Product>
     <AssemblyTitle>Monitor Swap</AssemblyTitle>
     <Description>Monitör girişini bilgisayar ile konsol arasında tek tuşla değiştirir.</Description>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Exe'ye derleyen bilgisayarın klasör yolları (kullanıcı adı dahil) gömülmesin -->
     <DebugType>none</DebugType>
@@ -30,6 +30,8 @@
   <ItemGroup>
     <!-- Kodla üretilmiş özgün efekt sesleri -->
     <EmbeddedResource Include="Sounds\*.wav" LogicalName="MonitorSwap.Sounds.%(Filename)%(Extension)" />
+    <!-- Frutiger Aero temasının arka plan görseli -->
+    <EmbeddedResource Include="Images\aero.jpg" LogicalName="MonitorSwap.Images.aero.jpg" />
     <!-- Macera teması başlık fontu (SIL Open Font License, bkz. Fonts\OFL.txt). Dosya yoksa Segoe UI kullanılır. -->
     <EmbeddedResource Include="Fonts\*.ttf" LogicalName="MonitorSwap.Fonts.%(Filename)%(Extension)" Condition="Exists('Fonts')" />
   </ItemGroup>
