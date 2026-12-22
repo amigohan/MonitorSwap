@@ -14,6 +14,11 @@ sealed class TrayApp : ApplicationContext
     readonly NotifyIcon tray;
     readonly ContextMenuStrip menu = Menus.Create();
     readonly ToolStripMenuItem statusItem, pcItem, swItem, soundsItem;
+    readonly ToolStripMenuItem volumeItem = new("Monitör sesi") { Enabled = false, Visible = false };
+    readonly Slider menuVolume = new() { TabStop = false };
+    readonly ToolStripControlHost volumeHost;
+    bool syncingVolume;
+    int wantedVolume, volumeWriter; // volumeWriter 1 = sesi monitöre yazan iş sürüyor
     readonly HotkeyManager hotkeys = new();
     MiniPanel panel;
     Osd osd;
@@ -44,6 +49,15 @@ sealed class TrayApp : ApplicationContext
         statusItem = new ToolStripMenuItem("Durum: algılanıyor…") { Enabled = false };
         pcItem = new ToolStripMenuItem("Bilgisayar", null, (_, _) => Go(Mode.Pc, true));
         swItem = new ToolStripMenuItem("Nintendo Switch", null, (_, _) => Go(Mode.Switch, true));
+        volumeHost = new ToolStripControlHost(menuVolume)
+        {
+            AutoSize = false,
+            Visible = false,
+            Size = new Size(menu.LogicalToDeviceUnits(220), menu.LogicalToDeviceUnits(28)),
+            Margin = new Padding(menu.LogicalToDeviceUnits(10), 0, menu.LogicalToDeviceUnits(10), menu.LogicalToDeviceUnits(4)),
+        };
+        menuVolume.ValueChanged += (_, _) => OnVolumeSlider(menuVolume.Value);
+        menu.Opening += (_, _) => RefreshVolume();
         menu.Items.AddRange(new ToolStripItem[]
         {
             statusItem,
@@ -51,6 +65,8 @@ sealed class TrayApp : ApplicationContext
             pcItem,
             swItem,
             new ToolStripSeparator(),
+            volumeItem,
+            volumeHost,
             soundsItem = new ToolStripMenuItem("Efekt sesleri", null, (_, _) => ToggleSounds()),
             new ToolStripMenuItem("Ayarlar…", null, (_, _) => OpenSettings()),
             new ToolStripMenuItem("Çıkış", null, (_, _) => Exit()),
@@ -113,6 +129,7 @@ sealed class TrayApp : ApplicationContext
             }
             UpdateUi();
             UpdatePanel();
+            if (v != NoValue) RefreshVolume();
 
             if (firstRun)
             {
@@ -156,6 +173,58 @@ sealed class TrayApp : ApplicationContext
         UpdateUi();
         if (settings.SoundsEnabled) Sfx.Play(Sound.OtomatikDonus);
         osd.Flash(VisibleScreen(), settings.SoundsEnabled ? "Efekt sesleri açık" : "Efekt sesleri kapalı", Theme.Pc, 1600);
+    }
+
+    // ---------------- Monitör sesi ----------------
+
+    /// <summary>Monitörün ses seviyesini okuyup menüdeki ve paneldeki kaydırıcılara yansıtır.</summary>
+    void RefreshVolume()
+    {
+        if (Volatile.Read(ref volumeWriter) == 1) return; // kullanıcı kaydırıyor; onun değerini ezme
+        RunBg(() => Ddc.TryReadVolume(out int p) ? p : (int?)null, p =>
+        {
+            if (Volatile.Read(ref volumeWriter) == 0) ShowVolume(p);
+        });
+    }
+
+    /// <summary>Kaydırıcıları ve etiketi günceller (null = monitörde ses kontrolü yok, gizle).</summary>
+    void ShowVolume(int? p)
+    {
+        syncingVolume = true;
+        volumeItem.Visible = volumeHost.Visible = p.HasValue;
+        if (p.HasValue)
+        {
+            menuVolume.Value = p.Value;
+            volumeItem.Text = "Monitör sesi   %" + p.Value;
+        }
+        panel.SetVolume(p);
+        syncingVolume = false;
+    }
+
+    /// <summary>Kaydırıcı oynatıldı: sesi monitöre yaz. Sürüklerken gelen değerler birleştirilir, en sonuncusu yazılır.</summary>
+    void OnVolumeSlider(int v)
+    {
+        if (syncingVolume) return;
+        ShowVolume(v);
+        Volatile.Write(ref wantedVolume, v);
+        if (Interlocked.Exchange(ref volumeWriter, 1) == 1) return;
+        Task.Run(() =>
+        {
+            int sent = -1;
+            while (true)
+            {
+                int w = Volatile.Read(ref wantedVolume);
+                if (w == sent)
+                {
+                    Volatile.Write(ref volumeWriter, 0);
+                    // Bırakırken yeni bir değer geldiyse ve başka iş başlamadıysa devam et.
+                    if (Volatile.Read(ref wantedVolume) == sent || Interlocked.Exchange(ref volumeWriter, 1) == 1) return;
+                    continue;
+                }
+                if (!Ddc.SetVolume(w)) Log.Write("Monitör sesi ayarlanamadı: %" + w);
+                sent = w;
+            }
+        });
     }
 
     /// <summary>
@@ -288,7 +357,12 @@ sealed class TrayApp : ApplicationContext
     /// <summary>Arka planda: Switch modunda yapılan değişiklikleri geri al.</summary>
     string RevertSwitchSide(AppSettings s)
     {
-        // Pencere konumları eski ana ekrana göre kaydedildi; önce ana ekranı geri al.
+        if (windowsMoved)
+        {
+            var (main, other, _) = Ddc.Layout();
+            WindowMover.Snapshot(other, main);
+        }
+        // Pencereler yerleştirilmeden önce ana ekranı geri al; Windows geçişte pencereleri kaydırabiliyor.
         if (savedPrimary != null)
         {
             // Monitör girişi yeni döndüğünde Windows onu birkaç saniye "bağlı değil" görebiliyor ya da
@@ -308,8 +382,8 @@ sealed class TrayApp : ApplicationContext
         }
         if (windowsMoved)
         {
-            var (_, other, _) = Ddc.Layout();
-            int n = WindowMover.RestoreAll(other);
+            var (main, _, _) = Ddc.Layout();
+            int n = WindowMover.RestoreAll(main);
             Log.Write($"  {n} pencere eski yerine kondu");
             windowsMoved = false;
         }
@@ -376,6 +450,7 @@ sealed class TrayApp : ApplicationContext
         {
             var hk = !settings.HotkeyPc.IsEmpty ? settings.HotkeyPc : settings.HotkeyToggle;
             panel.ShowOn(LaptopScreen(), hk.ToString(), settings.DeviceName);
+            RefreshVolume();
         }
         else if (panel.Visible) panel.Hide();
     }
@@ -421,6 +496,7 @@ sealed class TrayApp : ApplicationContext
             openSettings.Activate();
             return;
         }
+        bool restart = false;
         hotkeys.UnregisterAll(); // kutuya kısayol girerken mevcutlar tetiklenmesin
         using (var f = new SettingsForm(settings))
         {
@@ -437,7 +513,14 @@ sealed class TrayApp : ApplicationContext
                 }
                 ApplyLook(recreate: themeChanged);
             }
+            restart = f.RestartRequested;
             openSettings = null;
+        }
+        if (restart)
+        {
+            Exit();
+            Updater.StartNew();
+            return;
         }
         pollPausedUntil = DateTime.Now.AddSeconds(6);
         RegisterHotkeys();
@@ -458,15 +541,17 @@ sealed class TrayApp : ApplicationContext
         iconUnknown = IconFactory.Make(Theme.Unknown);
         menu.BackColor = Pal.Surface;
         menu.ForeColor = Pal.Text;
-        panel = new MiniPanel { ContextMenuStrip = menu };
-        panel.BackToPc += () => Go(Mode.Pc, true);
+        menuVolume.BackColor = Pal.Surface;
+        var p = panel = new MiniPanel { ContextMenuStrip = menu };
+        p.BackToPc += () => Go(Mode.Pc, true);
+        p.Volume.ValueChanged += (_, _) => OnVolumeSlider(p.Volume.Value);
         osd = new Osd();
     }
 
     void Exit()
     {
         poll.Stop();
-        if (windowsMoved || audioChanged)
+        if (windowsMoved || audioChanged || savedPrimary != null)
         {
             try { RevertSwitchSide(settings); } catch { }
         }

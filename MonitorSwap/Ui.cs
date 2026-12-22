@@ -430,22 +430,40 @@ sealed class MiniPanel : FloatingForm
     string hotkeyText = "";
     double phase;
     bool overOrb;
+    bool hasVolume;
+
+    /// <summary>Monitör ses seviyesi (yüzde).</summary>
+    public readonly Slider Volume = new() { TabStop = false, Visible = false };
 
     public MiniPanel()
     {
         btn.BackColor = Pal.Surface;
         close.BackColor = Pal.Surface;
+        Volume.BackColor = Pal.Surface;
         btn.TabStop = false;
         btn.Click += (_, _) => BackToPc?.Invoke();
         close.Click += (_, _) => Hide();
+        Volume.ValueChanged += (_, _) => Invalidate(new Rectangle(Width - S(60), S(124), S(60), S(30)));
         Controls.Add(btn);
         Controls.Add(close);
+        Controls.Add(Volume);
         MakeDraggable(this);
         glow.Tick += (_, _) => { phase += 0.033; Invalidate(OrbRect); };
         VisibleChanged += (_, _) => { if (Visible) glow.Start(); else glow.Stop(); };
     }
 
-    protected override Size DesiredSize() => new(S(320), S(170));
+    protected override Size DesiredSize() => new(S(320), S(hasVolume ? 206 : 170));
+
+    /// <summary>Ses satırını gösterir (null = monitörde ses kontrolü yok, satırı gizle).</summary>
+    public void SetVolume(int? percent)
+    {
+        hasVolume = percent.HasValue;
+        Volume.Visible = hasVolume;
+        if (percent.HasValue) Volume.Value = percent.Value;
+        ApplySize();
+        PerformLayout();
+        Invalidate();
+    }
 
     Rectangle OrbRect => new(Width - S(76), S(16), S(30), S(30));
 
@@ -477,6 +495,7 @@ sealed class MiniPanel : FloatingForm
         base.OnLayout(e);
         close.SetBounds(Width - S(42), S(16), S(26), S(26));
         btn.SetBounds(S(20), S(74), Width - S(40), S(40));
+        Volume.SetBounds(S(68), S(126), Width - S(128), S(26));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -496,8 +515,15 @@ sealed class MiniPanel : FloatingForm
 
         DrawOrb(g);
 
+        // Monitör sesi
+        if (hasVolume)
+        {
+            Draw.Text(g, "Ses", Fonts.Caption(DeviceDpi), new Rectangle(S(20), S(129), S(44), S(20)), Pal.TextMuted);
+            Draw.Text(g, "%" + Volume.Value, Fonts.Caption(DeviceDpi), new Rectangle(Width - S(60), S(129), S(44), S(20)), Pal.TextDim);
+        }
+
         // Kısayol
-        int cy = S(144);
+        int cy = S(hasVolume ? 180 : 144);
         Draw.Text(g, "Kısayol", Fonts.Caption(DeviceDpi), new Rectangle(S(20), cy - S(10), S(60), S(20)), Pal.TextMuted);
         if (keys.Length > 0) Draw.KeyChips(g, keys, S(76), cy, DeviceDpi);
     }

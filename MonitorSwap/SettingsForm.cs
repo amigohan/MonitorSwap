@@ -7,6 +7,9 @@ sealed class SettingsForm : Form
 {
     public AppSettings Result { get; private set; }
 
+    /// <summary>Güncelleme kuruldu; pencere kapanınca uygulama yeni sürümle yeniden başlatılmalı.</summary>
+    public bool RestartRequested { get; private set; }
+
     readonly AppSettings s;
     readonly Sidebar sidebar = new();
     readonly List<Page> pages = new();
@@ -26,6 +29,9 @@ sealed class SettingsForm : Form
     readonly ToggleSwitch tglAudio = new(), tglRestore = new(), tglMove = new(), tglPrimary = new(), tglPanel = new(), tglAuto = new();
     readonly Picker picker = new();
     readonly HotkeyField hkPc = new(), hkSw = new(), hkToggle = new();
+    readonly PillButton btnUpdate = new("Güncelle", ButtonKind.Secondary);
+    readonly SettingRow rowUpdate;
+    readonly CancellationTokenSource closing = new();
     readonly PillButton btnLog = new("Aç", ButtonKind.Secondary, Glyph.Folder);
 
     public SettingsForm(AppSettings current)
@@ -45,6 +51,8 @@ sealed class SettingsForm : Form
 
         LoadValues();
         rowTest = new SettingRow("Girişi dene", "Monitörü 5 saniyeliğine konsol girişine alır, sonra geri döner.", btnTest);
+        rowUpdate = new SettingRow("Sürüm " + Application.ProductVersion,
+            "Yeni sürüm varsa indirir ve uygulamayı yeniden başlatır.", btnUpdate);
         BuildPages();
 
         Controls.Add(footer);
@@ -60,6 +68,8 @@ sealed class SettingsForm : Form
         CancelButton = footer.Cancel;
 
         btnTest.Click += async (_, _) => await TestSwitchInput();
+        btnUpdate.Click += async (_, _) => await RunUpdate();
+        FormClosed += (_, _) => closing.Cancel(); // pencere kapanırsa indirme yarıda bırakılır
         btnLog.Click += (_, _) => OpenLog();
         tglAudio.CheckedChanged += (_, _) => UpdateEnabled();
         tglSfx.CheckedChanged += (_, _) => UpdateEnabled();
@@ -128,7 +138,7 @@ sealed class SettingsForm : Form
         general.Add(new Card(
             new SettingRow("Windows ile başlat", "Oturum açınca simge görev çubuğuna kendiliğinden gelir.", tglAuto),
             new SettingRow("Kayıt dosyası", "Bir şey ters giderse ne olduğunu buradan görebilirsin.", btnLog),
-            new SettingRow("Sürüm", "Monitor Swap") { Value = Application.ProductVersion }));
+            rowUpdate));
 
         pages.AddRange(new[] { monitor, audio, windows, keys, general });
     }
@@ -260,6 +270,31 @@ sealed class SettingsForm : Form
             ? "Tamam. Konsolun görüntüsünü gördüysen doğru giriş seçili."
             : "Monitöre komut gönderilemedi. Monitör menüsünde DDC/CI açık mı?";
         btnTest.Enabled = true;
+    }
+
+    async Task RunUpdate()
+    {
+        void Say(string text, Color color) { rowUpdate.DescriptionColor = color; rowUpdate.Description = text; }
+        btnUpdate.Enabled = false;
+        Say("Yeni sürüm aranıyor…", Pal.TextDim);
+        try
+        {
+            var progress = new Progress<int>(p => { if (!IsDisposed && !RestartRequested) Say("İndiriliyor… %" + p, Pal.TextDim); });
+            if (await Updater.Run(progress, closing.Token))
+            {
+                RestartRequested = true;
+                Close();
+                return;
+            }
+            if (!IsDisposed) Say("En son sürümü kullanıyorsun.", Pal.Success);
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested) { return; }
+        catch (Exception ex)
+        {
+            Log.Write("Güncelleme HATA: " + ex);
+            if (!IsDisposed) Say("Güncellenemedi: " + ex.Message, Pal.Warning);
+        }
+        if (!IsDisposed) btnUpdate.Enabled = true;
     }
 
     void OpenLog()

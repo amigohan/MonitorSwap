@@ -10,7 +10,18 @@ namespace MonitorSwap;
 /// </summary>
 static class WindowMover
 {
-    static readonly List<(IntPtr Hwnd, RECT NormalWs)> Saved = new();
+    /// <summary>Taşınan pencere. Konumlar monitörün sol üst köşesine göredir (ana ekran değişince koordinatlar kayar).</summary>
+    sealed class Item
+    {
+        public IntPtr Hwnd;
+        public RECT Normal;      // simge/tam ekran durumundan çıkınca alacağı konum
+        public RECT Frame;       // normal durumdaki gerçek konumu (yana yaslanmış pencerede Normal'den farklıdır)
+        public bool Maximized;
+        public RECT Placed;      // laptop ekranında bırakıldığı yer
+        public bool Skip;
+    }
+
+    static readonly List<Item> Saved = new();
 
     static readonly HashSet<string> SkipClasses = new()
     {
@@ -18,8 +29,6 @@ static class WindowMover
         "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow",
         "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow",
     };
-
-    public static int MovedCount => Saved.Count;
 
     /// <summary>Taşınabilir üst düzey pencereler; en alttakinden en üsttekine doğru (z-sırası korunsun diye).</summary>
     static List<IntPtr> Candidates()
@@ -71,101 +80,150 @@ static class WindowMover
         return new RECT(x, y, x + w, y + h);
     }
 
-    /// <summary>Pencerenin durumunu (simge/tam ekran/normal) koruyarak normal konumunu değiştirir.</summary>
-    static bool Place(IntPtr h, RECT normalWs)
+    static RECT Relative(RECT r, RECT mon) => r.Offset(-mon.Left, -mon.Top);
+
+    static bool Near(RECT a, RECT b) =>
+        Math.Abs(a.Left - b.Left) <= 8 && Math.Abs(a.Top - b.Top) <= 8 &&
+        Math.Abs(a.Width - b.Width) <= 8 && Math.Abs(a.Height - b.Height) <= 8;
+
+    static bool Covers(RECT r, RECT mon) =>
+        r.Left <= mon.Left && r.Top <= mon.Top && r.Right >= mon.Right && r.Bottom >= mon.Bottom;
+
+    /// <summary>Pencere ekranın yüzde kaçını kaplıyorsa hedefte de o kadarını kaplayacak konum.</summary>
+    static RECT Scale(RECT r, MONITORINFOEX from, MONITORINFOEX to)
     {
+        if (Covers(r, from.rcMonitor)) return to.rcMonitor; // kenarlıksız tam ekran
+        RECT a = from.rcWork, b = to.rcWork;
+        int X(int v) => b.Left + (int)Math.Round((double)(v - a.Left) * b.Width / a.Width);
+        int Y(int v) => b.Top + (int)Math.Round((double)(v - a.Top) * b.Height / a.Height);
+        return new RECT(X(r.Left), Y(r.Top), X(r.Right), Y(r.Bottom));
+    }
+
+    /// <summary>Pencereyi verilen ekran konumuna koyar; simge durumundaysa öyle kalır.</summary>
+    static bool Place(IntPtr h, RECT normal, RECT frame, bool maximized)
+    {
+        var (ox, oy) = WorkspaceOffset();
         var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
         if (!GetWindowPlacement(h, ref wp)) return false;
-        var np = wp;
-        np.rcNormalPosition = normalWs;
-        np.flags = wp.flags & WPF_RESTORETOMAXIMIZED;
+        wp.rcNormalPosition = normal.Offset(-ox, -oy);
+        wp.flags &= WPF_RESTORETOMAXIMIZED;
 
         if (IsIconic(h))
         {
-            np.showCmd = SW_SHOWMINNOACTIVE;
-            return SetWindowPlacement(h, ref np);
+            wp.showCmd = SW_SHOWMINNOACTIVE;
+            return SetWindowPlacement(h, ref wp);
         }
-        if (IsZoomed(h))
-        {
-            // Tam ekran pencere önce yeni yere "normal" olarak alınır, sonra tekrar büyütülür.
-            np.showCmd = SW_SHOWNOACTIVATE;
-            bool ok = SetWindowPlacement(h, ref np);
-            ShowWindow(h, SW_MAXIMIZE);
-            return ok;
-        }
-        np.showCmd = SW_SHOWNOACTIVATE;
-        return SetWindowPlacement(h, ref np);
+        wp.showCmd = SW_SHOWNOACTIVATE;
+        if (!SetWindowPlacement(h, ref wp)) return false;
+        // Ölçeği (DPI) farklı ekrana geçen pencereyi Windows yeniden boyutlandırır; artık hedef ekranda
+        // olduğu için ikinci kez verilen boyut aynen kalır.
+        SetFrame(h, maximized ? normal : frame);
+        if (maximized) ShowWindow(h, SW_MAXIMIZE); // önce yeni yere "normal" alındı, sonra büyütüldü
+        return true;
     }
 
-    /// <summary>DPI farkı yüzünden büyüyen pencereleri hedef ekrana sığdırır.</summary>
-    static void ClampInto(IEnumerable<IntPtr> windows, RECT area)
+    static void SetFrame(IntPtr h, RECT r) =>
+        SetWindowPos(h, IntPtr.Zero, r.Left, r.Top, r.Width, r.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+
+    /// <summary>Bazı uygulamalar ölçek değişimine gecikmeli tepki verip boyutunu bozar; bir kez daha düzelt.</summary>
+    static void Settle(List<(IntPtr Hwnd, RECT Frame)> normals)
     {
-        foreach (var h in windows)
+        Thread.Sleep(300);
+        foreach (var (h, frame) in normals)
         {
-            if (!IsWindow(h) || IsIconic(h) || IsZoomed(h)) continue;
-            if (!GetWindowRect(h, out var r)) continue;
-            bool inside = r.Left >= area.Left - 16 && r.Top >= area.Top - 16 &&
-                          r.Right <= area.Right + 16 && r.Bottom <= area.Bottom + 16;
-            if (inside) continue;
-            var f = Fit(r, area, area);
-            int x = Math.Clamp(r.Left, area.Left, area.Right - f.Width);
-            int y = Math.Clamp(r.Top, area.Top, area.Bottom - f.Height);
-            SetWindowPos(h, IntPtr.Zero, x, y, f.Width, f.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            if (!IsWindow(h) || IsHungAppWindow(h) || IsIconic(h) || IsZoomed(h)) continue;
+            if (GetWindowRect(h, out var r) && !Near(r, frame)) SetFrame(h, frame);
         }
     }
 
-    public static int MoveAll(IntPtr fromMon, IntPtr toMon)
+    /// <summary>windows: yalnızca bu pencereleri taşı (test için); boşsa tüm uygun pencereler.</summary>
+    public static int MoveAll(IntPtr fromMon, IntPtr toMon, List<IntPtr> windows = null)
     {
         Saved.Clear();
         if (fromMon == IntPtr.Zero || toMon == IntPtr.Zero || fromMon == toMon) return 0;
-        var src = MonitorInfo(fromMon).rcWork;
-        var dst = MonitorInfo(toMon).rcWork;
+        var src = MonitorInfo(fromMon);
+        var dst = MonitorInfo(toMon);
         var (ox, oy) = WorkspaceOffset();
-        var normals = new List<IntPtr>();
+        var normals = new List<(IntPtr, RECT)>();
 
-        foreach (var h in Candidates())
+        foreach (var h in windows ?? Candidates())
         {
             try
             {
                 if (IsHungAppWindow(h)) continue;
                 var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
                 if (!GetWindowPlacement(h, ref wp)) continue;
-                var normalScreen = wp.rcNormalPosition.Offset(ox, oy);
-                if (MonitorOf(h, normalScreen) != fromMon) continue;
+                var normal = wp.rcNormalPosition.Offset(ox, oy);
+                if (MonitorOf(h, normal) != fromMon) continue;
 
-                var target = Fit(normalScreen, src, dst).Offset(-ox, -oy);
-                bool wasNormal = !IsIconic(h) && !IsZoomed(h);
-                if (Place(h, target))
+                bool maximized = IsZoomed(h), isNormal = !maximized && !IsIconic(h);
+                var frame = normal;
+                if (isNormal && GetWindowRect(h, out var r)) frame = r;
+
+                var target = Covers(frame, src.rcMonitor) ? dst.rcMonitor : Fit(frame, src.rcWork, dst.rcWork);
+                if (!Place(h, target, target, maximized)) continue;
+                Saved.Add(new Item
                 {
-                    Saved.Add((h, wp.rcNormalPosition));
-                    if (wasNormal) normals.Add(h);
-                }
+                    Hwnd = h, Maximized = maximized, Placed = Relative(target, dst.rcMonitor),
+                    Normal = Relative(normal, src.rcMonitor), Frame = Relative(frame, src.rcMonitor),
+                });
+                if (isNormal) normals.Add((h, target));
             }
             catch { /* yönetici olarak çalışan pencereler vb. taşınamayabilir */ }
         }
 
-        Thread.Sleep(300);
-        ClampInto(normals, dst);
+        Settle(normals);
+        // Uygulama istenen boyutu kabul etmemiş olabilir (en küçük boyut vb.); gerçekte durduğu yeri kaydet.
+        foreach (var it in Saved)
+            if (!IsIconic(it.Hwnd) && !IsZoomed(it.Hwnd) && GetWindowRect(it.Hwnd, out var r))
+                it.Placed = Relative(r, dst.rcMonitor);
         return Saved.Count;
     }
 
-    /// <summary>Taşınan pencereleri eski yerlerine koyar (kullanıcının bu arada başka yere taşıdıkları hariç).</summary>
-    public static int RestoreAll(IntPtr laptopMon)
+    /// <summary>
+    /// Dönüşten hemen önce: kullanıcı laptop ekranındayken pencereyi büyüttüyse ya da boyutunu değiştirdiyse
+    /// ana ekrana o haliyle (oransal) dönsün. Ana ekran değiştirilmeden önce çağrılmalı.
+    /// </summary>
+    public static void Snapshot(IntPtr laptopMon, IntPtr mainMon)
+    {
+        if (laptopMon == IntPtr.Zero || mainMon == IntPtr.Zero) return;
+        var lap = MonitorInfo(laptopMon);
+        var main = MonitorInfo(mainMon);
+        foreach (var it in Saved)
+        {
+            if (!IsWindow(it.Hwnd) || IsIconic(it.Hwnd)) continue;
+            var mon = MonitorFromWindow(it.Hwnd, MONITOR_DEFAULTTONEAREST);
+            if (mon != laptopMon)
+            {
+                it.Skip = mon != mainMon; // üçüncü ekrana taşınmışsa dokunma
+                continue;
+            }
+            it.Maximized = IsZoomed(it.Hwnd);
+            if (it.Maximized || !GetWindowRect(it.Hwnd, out var r) || Near(Relative(r, lap.rcMonitor), it.Placed)) continue;
+            it.Normal = it.Frame = Relative(Scale(r, lap, main), main.rcMonitor);
+        }
+    }
+
+    /// <summary>Taşınan pencereleri ana monitöre geri koyar.</summary>
+    public static int RestoreAll(IntPtr mainMon)
     {
         int n = 0;
-        var (ox, oy) = WorkspaceOffset();
-        foreach (var (h, normalWs) in Saved)
+        if (mainMon == IntPtr.Zero) mainMon = MonitorFromPoint(new POINT(), MONITOR_DEFAULTTOPRIMARY);
+        var mon = MonitorInfo(mainMon).rcMonitor;
+        var normals = new List<(IntPtr, RECT)>();
+        foreach (var it in Saved)
         {
             try
             {
-                if (!IsWindow(h) || IsHungAppWindow(h)) continue;
-                var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
-                if (!GetWindowPlacement(h, ref wp)) continue;
-                if (laptopMon != IntPtr.Zero && MonitorOf(h, wp.rcNormalPosition.Offset(ox, oy)) != laptopMon) continue;
-                if (Place(h, normalWs)) n++;
+                if (it.Skip || !IsWindow(it.Hwnd) || IsHungAppWindow(it.Hwnd)) continue;
+                var frame = it.Frame.Offset(mon.Left, mon.Top);
+                if (!Place(it.Hwnd, it.Normal.Offset(mon.Left, mon.Top), frame, it.Maximized)) continue;
+                n++;
+                if (!it.Maximized) normals.Add((it.Hwnd, frame));
             }
             catch { }
         }
+        Settle(normals);
         Saved.Clear();
         return n;
     }

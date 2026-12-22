@@ -15,17 +15,94 @@ static class Program
         if (args.Length >= 2 && args[0] == "--render") { Render(args[1]); return; }
         if (args.Length >= 2 && args[0] == "--selftest") { SelfTest(args[1]); return; }
         if (args.Length >= 3 && args[0] == "--audiotest") { AudioTest(args[1], args[2]); return; }
+        if (args.Length >= 2 && args[0] == "--movetest") { MoveTest(args[1]); return; }
         if (args.Length >= 2 && args[0] == "--make-icon") { IconFactory.SaveAppIco(args[1]); return; }
         if (args.Length >= 2 && args[0] == "--screenshots") { Screenshots(args[1]); return; }
 
         using var mutex = new Mutex(true, @"Local\MonitorSwap_TekKopya", out bool created);
+        if (!created && args.Contains(Updater.UpdatedArg))
+        {
+            // Güncellemeden sonra: eski sürüm kapanana kadar bekle.
+            try { created = mutex.WaitOne(30000); }
+            catch (AbandonedMutexException) { created = true; }
+        }
         if (!created)
         {
             MessageBox.Show("Monitor Swap zaten çalışıyor. Simgesi görev çubuğunun sağ köşesinde.",
                 "Monitor Swap", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
+        Updater.CleanUp();
         Application.Run(new TrayApp(args.Contains("--autostart")));
+    }
+
+    /// <summary>
+    /// Kendi test pencerelerini ana ekrandan diğer ekrana taşıyıp geri alır, boyutlarını karşılaştırır.
+    /// Kullanıcının pencerelerine ve monitör girişine dokunmaz. İki ekran gerekir.
+    /// </summary>
+    static void MoveTest(string outFile)
+    {
+        var sb = new StringBuilder();
+        var main = Screen.PrimaryScreen;
+        var other = Screen.AllScreens.First(x => !x.Primary);
+        IntPtr Handle(Screen sc) => Native.EnumMonitors().First(m => m.Device == sc.DeviceName).Handle;
+        IntPtr hMain = Handle(main), hOther = Handle(other);
+
+        void Pump(int ms) { var until = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < until) { Application.DoEvents(); Thread.Sleep(10); } }
+        void Run(Action a) { var t = Task.Run(a); while (!t.IsCompleted) { Application.DoEvents(); Thread.Sleep(5); } t.GetAwaiter().GetResult(); Pump(400); }
+        Rectangle Part(Rectangle a, double p) => new(a.X + (int)(a.Width * (1 - p) / 2), a.Y + (int)(a.Height * (1 - p) / 2), (int)(a.Width * p), (int)(a.Height * p));
+        void Check(string name, Form f, Rectangle want, FormWindowState state)
+        {
+            var b = f.Bounds;
+            bool ok = f.WindowState == state && (state != FormWindowState.Normal ||
+                Math.Abs(b.X - want.X) + Math.Abs(b.Y - want.Y) + Math.Abs(b.Width - want.Width) + Math.Abs(b.Height - want.Height) <= 8) &&
+                Screen.FromHandle(f.Handle).DeviceName == main.DeviceName;
+            sb.AppendLine($"{(ok ? "OK  " : "HATA")} {name}: {f.WindowState} {b} beklenen {state} {want}");
+        }
+
+        var forms = new List<Form>();
+        Form Open(string text, Rectangle r, FormBorderStyle border = FormBorderStyle.Sizable)
+        {
+            var f = new Form { Text = text, StartPosition = FormStartPosition.Manual, Bounds = r, FormBorderStyle = border, ShowInTaskbar = false };
+            f.Show();
+            f.Bounds = r;
+            forms.Add(f);
+            return f;
+        }
+        Rectangle r90 = Part(main.WorkingArea, 0.9), r40 = Part(main.WorkingArea, 0.4);
+        var same = Open("%90", r90);
+        var full = Open("kenarlıksız", main.Bounds, FormBorderStyle.None);
+        var max = Open("büyütülmüş", r40);
+        max.WindowState = FormWindowState.Maximized;
+        var min = Open("simge", r40);
+        min.WindowState = FormWindowState.Minimized;
+        var grown = Open("laptopta %90 yapıldı", r40);
+        var maxed = Open("laptopta büyütüldü", r40);
+        Pump(300);
+
+        var handles = forms.Select(f => f.Handle).ToList();
+        int moved = 0;
+        Run(() => moved = WindowMover.MoveAll(hMain, hOther, handles));
+        sb.AppendLine($"{(moved == forms.Count ? "OK  " : "HATA")} taşınan: {moved}/{forms.Count}");
+        foreach (var f in forms) sb.AppendLine($"     {f.Text}: {Screen.FromHandle(f.Handle).DeviceName} {f.WindowState} {f.Bounds}");
+        grown.Bounds = Part(other.WorkingArea, 0.9);
+        maxed.WindowState = FormWindowState.Maximized;
+        Pump(300);
+        Run(() => { WindowMover.Snapshot(hOther, hMain); WindowMover.RestoreAll(hMain); });
+
+        Check(same.Text, same, r90, FormWindowState.Normal);
+        Check(full.Text, full, main.Bounds, FormWindowState.Normal);
+        Check(max.Text, max, default, FormWindowState.Maximized);
+        Check(min.Text, min, default, FormWindowState.Minimized);
+        Check(grown.Text, grown, r90, FormWindowState.Normal);
+        Check(maxed.Text, maxed, default, FormWindowState.Maximized);
+        foreach (var f in new[] { max, min, maxed }) f.WindowState = FormWindowState.Normal;
+        Pump(400);
+        Check(max.Text + " -> normal", max, r40, FormWindowState.Normal);
+        Check(min.Text + " -> normal", min, r40, FormWindowState.Normal);
+        Check(maxed.Text + " -> normal", maxed, r40, FormWindowState.Normal);
+        foreach (var f in forms) f.Close();
+        File.WriteAllText(outFile, sb.ToString());
     }
 
     /// <summary>Monitör, ses ve pencere tespitini hiçbir şeyi değiştirmeden dener.</summary>

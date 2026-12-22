@@ -4,12 +4,13 @@ using static MonitorSwap.Native;
 namespace MonitorSwap;
 
 /// <summary>
-/// Monitöre DDC/CI üzerinden komut gönderir. VCP 0x60 = giriş kaynağı.
+/// Monitöre DDC/CI üzerinden komut gönderir. VCP 0x60 = giriş kaynağı, 0x62 = ses.
 /// Tüm çağrılar tek bir kilit altında sıralanır (I2C hattında çakışma olmasın diye).
 /// </summary>
 static class Ddc
 {
-    const byte VcpInput = 0x60;
+    const byte VcpInput = 0x60, VcpVolume = 0x62;
+    static uint volumeMax = 100;
 
     /// <summary>Monitör desteklediği girişleri bildirmezse gösterilecek varsayılanlar.</summary>
     public static readonly uint[] DefaultInputs = { 0x0F, 0x11, 0x12 };
@@ -73,23 +74,40 @@ static class Ddc
         return null;
     }
 
-    public static bool TryReadInput(out uint value)
+    public static bool TryReadInput(out uint value) => TryRead(VcpInput, out value, out _);
+
+    public static bool SetInput(uint value) => Set(VcpInput, value);
+
+    /// <summary>Monitörün ses seviyesi (VCP 0x62), yüzde olarak. Monitörde ses yoksa false.</summary>
+    public static bool TryReadVolume(out int percent)
     {
-        value = 0;
+        percent = 0;
+        if (!TryRead(VcpVolume, out uint cur, out uint max) || max == 0) return false;
+        volumeMax = max;
+        percent = (int)Math.Round(cur * 100.0 / max);
+        return true;
+    }
+
+    public static bool SetVolume(int percent) =>
+        Set(VcpVolume, (uint)Math.Round(Math.Clamp(percent, 0, 100) * volumeMax / 100.0));
+
+    static bool TryRead(byte code, out uint value, out uint max)
+    {
+        value = max = 0;
         lock (Gate)
         {
             using var t = Find();
             if (t == null) return false;
             for (int i = 0; i < 3; i++)
             {
-                if (GetVCPFeatureAndVCPFeatureReply(t.Handle, VcpInput, IntPtr.Zero, out value, out _)) return true;
+                if (GetVCPFeatureAndVCPFeatureReply(t.Handle, code, IntPtr.Zero, out value, out max)) return true;
                 Thread.Sleep(80);
             }
             return false;
         }
     }
 
-    public static bool SetInput(uint value)
+    static bool Set(byte code, uint value)
     {
         // Monitör o an başka bir sorguya cevap veriyorsa bulunamayabilir; birkaç kez dene.
         for (int attempt = 0; attempt < 4; attempt++)
@@ -101,7 +119,7 @@ static class Ddc
                 {
                     for (int i = 0; i < 3; i++)
                     {
-                        if (SetVCPFeature(t.Handle, VcpInput, value)) return true;
+                        if (SetVCPFeature(t.Handle, code, value)) return true;
                         Thread.Sleep(150);
                     }
                 }

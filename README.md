@@ -11,7 +11,7 @@ Bir kısayola basıyorsun, monitör konsola geçiyor. Bir daha basıyorsun, bilg
 ## Ne yapıyor
 
 - `Ctrl+Alt+Shift+2` konsola, `Ctrl+Alt+Shift+1` bilgisayara geçiriyor. İstersen değiştirebilirsin.
-- Konsola geçince ana monitördeki pencereleri laptop ekranına alıyor, dönünce eski yerlerine koyuyor. Böylece Discord falan gözünün önünde kalıyor.
+- Konsola geçince ana monitördeki pencereleri laptop ekranına alıyor, dönünce eski yerlerine koyuyor. Bu arada birini büyüttüysen ana ekrana da o oranda dönüyor. Böylece Discord falan gözünün önünde kalıyor.
 - Laptop ekranının köşesinde küçük bir "Bilgisayara dön" paneli çıkıyor.
 - İstersen konsol modunda laptop ekranını Windows'un ana ekranı yapıyor; dönünce eski haline getiriyor.
 - Konsolu kapatınca monitör kendiliğinden bilgisayara dönerse bunu fark ediyor, pencereleri geri yerleştiriyor.
@@ -19,13 +19,14 @@ Bir kısayola basıyorsun, monitör konsola geçiyor. Bir daha basıyorsun, bilg
 - İstersen konsol modunda bilgisayarın kendi sesini (Discord, müzik) başka bir cihaza aktarıyor. Switch'in sesine dokunmuyor.
 - `Ctrl+Alt+Shift+M` efekt seslerini açıp kapatıyor; tepsi menüsünden de yapılabiliyor.
 - Tepsi simgesine çift tıklayınca ayarlar açılıyor.
+- **Ayarlar → Genel → Güncelle** yeni sürümü indirip uygulamayı yeniden başlatıyor.
 - Varsayılan görünüm sade ve koyu. İstersen ayarlardan yeşil-altın, süslü bir "Macera" temasını açabilirsin.
 
 <p align="center">
   <img src="docs/macera-ayarlar-genel.png" width="720" alt="Macera teması açıkken ayarlar">
 </p>
 
-İnternete bağlanmıyor, hiçbir yere veri göndermiyor. Kurulum da yok, tek bir exe.
+Sadece **Güncelle**'ye basınca GitHub'a bağlanıyor, hiçbir yere veri göndermiyor. Kurulum da yok, tek bir exe.
 
 <p align="center">
   <img src="docs/panel.png" width="320" alt="Konsol modundaki panel">
