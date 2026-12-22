@@ -452,7 +452,7 @@ sealed class TrayApp : ApplicationContext
             panel.ShowOn(LaptopScreen(), hk.ToString(), settings.DeviceName);
             RefreshVolume();
         }
-        else if (panel.Visible) panel.Hide();
+        else panel.FadeOut();
     }
 
     static string Trim63(string s) => s.Length <= 63 ? s : s.Substring(0, 63);

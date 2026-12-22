@@ -51,6 +51,7 @@ sealed class SettingsForm : Form
         ForeColor = Pal.Text;
         Font = new Font(Fonts.Text, 10f);
         KeyPreview = true;
+        Opacity = 0; // açılırken belirir, bkz. OnShown
 
         LoadValues();
         rowTest = new SettingRow("Girişi dene", "Monitörü 5 saniyeliğine konsol girişine alır, sonra geri döner.", btnTest);
@@ -146,12 +147,41 @@ sealed class SettingsForm : Form
         pages.AddRange(new[] { monitor, audio, windows, keys, general });
     }
 
+    int current = -1;
+    PageFade pageFade;
+
     public void ShowPage(int index)
     {
+        if (index == current) return;
+        pageFade?.Dispose();
+        pageFade = null;
+        if (current >= 0 && Visible && Anim.Enabled)
+        {
+            pageFade = new PageFade(pages[current]);
+            Controls.Add(pageFade);
+            pageFade.BringToFront();
+            pageFade.Update();
+        }
+        current = index;
         for (int i = 0; i < pages.Count; i++) pages[i].Visible = i == index;
         sidebar.Selected = index;
         if (Pal.Aero) pages[index].Controls.AddRange(new Control[] { btnMinimize, btnClose });
         pages[index].Relayout();
+        pageFade?.Start(pages[index]);
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        Anim.Run(this, 180, t => Opacity = t);
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        base.OnFormClosing(e);
+        if (e.Cancel || !Visible || WindowState == FormWindowState.Minimized || !Anim.Enabled) return;
+        if (e.CloseReason is not (CloseReason.UserClosing or CloseReason.None)) return; // Windows kapanırken bekletme
+        for (double o = Opacity - 0.12; o > 0; o -= 0.12) { Opacity = o; Thread.Sleep(12); }
     }
 
     // ---------------- Yerleşim ----------------
@@ -159,6 +189,15 @@ sealed class SettingsForm : Form
     int S(float v) => (int)Math.Round(v * DeviceDpi / 96f);
 
     void ApplySize() => ClientSize = new Size(S(880), S(720));
+
+    // Ölçeği farklı bir ekranda açılınca OnDpiChanged gelmez; boyut gerçek ölçek belli olunca bir kez daha ayarlanır.
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        ApplySize();
+        PerformLayout();
+        if (StartPosition == FormStartPosition.CenterScreen) CenterToScreen();
+    }
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
@@ -173,7 +212,7 @@ sealed class SettingsForm : Form
         sidebar.SetBounds(0, 0, sw, ClientSize.Height);
         footer.SetBounds(sw, ClientSize.Height - fh, ClientSize.Width - sw, fh);
         foreach (var p in pages) p.SetBounds(sw, 0, ClientSize.Width - sw, ClientSize.Height - fh);
-        btnClose.SetBounds(ClientSize.Width - sw - S(16) - S(50), S(8) + 1, S(50), S(22));
+        btnClose.SetBounds(ClientSize.Width - sw - S(50), 0, S(50), S(24));
         btnMinimize.SetBounds(btnClose.Left - S(32), btnClose.Top, S(32), btnClose.Height);
     }
 
@@ -419,7 +458,7 @@ sealed class Sidebar : DControl
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        int y = S(118);
+        int y = S(Pal.Aero ? 98 : 118);
         foreach (var n in items)
         {
             n.SetBounds(S(14), y, Width - S(24), S(42));
@@ -429,19 +468,19 @@ sealed class Sidebar : DControl
 
     protected override void Render(Graphics g)
     {
-        var panel = new RectangleF(S(8), S(8), Width - S(12), Height - S(16));
-        Aero.Panel(g, this, panel, Sf(8));
-        Aero.Header(g, panel, S(76), Sf(8));
+        Aero.Panel(g, this, new RectangleF(S(8), S(84), Width - S(12), Height - S(92)), Sf(8));
+        Aero.TitleBar(g, this, S(76));
+        int up = S(Pal.Aero ? 6 : 0);
 
         // Logo
-        IconFactory.DrawEmblem(g, new RectangleF(S(14), S(18), S(52), S(52)));
-        Draw.Text(g, "Monitor Swap", Fonts.Subtitle(DeviceDpi), new Rectangle(S(72), S(22), Width - S(80), S(26)), Pal.Adventure ? Pal.Gold : Pal.Text);
+        IconFactory.DrawEmblem(g, new RectangleF(S(14), S(18) - up, S(52), S(52)));
+        Draw.Text(g, "Monitor Swap", Fonts.Subtitle(DeviceDpi), new Rectangle(S(72), S(22) - up, Width - S(80), S(26)), Pal.Adventure ? Pal.Gold : Pal.Text);
 
         // Durum
         Color dot = detecting ? Pal.Neutral : model != null ? Pal.Success : Pal.Warning;
         string text = detecting ? "Monitör aranıyor…" : model != null ? model + " bağlı" : "Monitör bulunamadı";
-        g.FillEllipse(new SolidBrush(dot), S(72), S(52), S(8), S(8));
-        Draw.Text(g, text, Fonts.Caption(DeviceDpi), new Rectangle(S(86), S(44), Width - S(92), S(22)), Pal.TextDim);
+        g.FillEllipse(new SolidBrush(dot), S(72), S(52) - up, S(8), S(8));
+        Draw.Text(g, text, Fonts.Caption(DeviceDpi), new Rectangle(S(86), S(44) - up, Width - S(92), S(22)), Pal.TextDim);
 
         using var pen = new Pen(Pal.Border);
         if (!Pal.Aero) g.DrawLine(pen, Width - 1, 0, Width - 1, Height);
@@ -453,6 +492,7 @@ sealed class NavItem : DControl
 {
     readonly string glyph;
     bool selected;
+    protected override bool Fades => true;
 
     public NavItem(string text, string glyph)
     {
@@ -465,7 +505,7 @@ sealed class NavItem : DControl
     public bool Selected
     {
         get => selected;
-        set { selected = value; Invalidate(); }
+        set { if (selected != value) ChangeLook(() => selected = value); }
     }
 
     protected override void Render(Graphics g)

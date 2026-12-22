@@ -82,6 +82,14 @@ static class Aero
         Rim(g, panel, rad);
     }
 
+    /// <summary>Pencerenin üstünü kenardan kenara kaplayan başlık çubuğu; her kontrol kendi altına düşen parçayı çizer.</summary>
+    public static void TitleBar(Graphics g, Control c, float height)
+    {
+        if (!Pal.Aero || !Find(c, out _, out var offset)) return;
+        // Üst ve yan kenar çizgileri pencerenin dışında kalsın diye 3 piksel taşırılır.
+        Header(g, new RectangleF(-offset.X - 3, -offset.Y - 3, c.FindForm().ClientSize.Width + 6, height + 3), height + 3, 0);
+    }
+
     /// <summary>Kabartmalı jel buton: ortadan bölünen parlama, koyu dış ve parlak iç kenar; glow alttan yeşil ışık verir.</summary>
     public static void Button(Graphics g, RectangleF r, float rad, Color color, bool glow = false, bool pressed = false)
     {
@@ -145,7 +153,7 @@ static class Aero
 
     static Bitmap MakePhoto(Size size)
     {
-        var bmp = new Bitmap(size.Width, size.Height);
+        var bmp = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using var g = Prepare(bmp);
         var img = Photo.Value;
         float w = size.Width, h = size.Height, u = Math.Min(w, h);
@@ -176,7 +184,7 @@ static class Aero
         int w = photo.Width, h = photo.Height;
         using var small = new Bitmap(Math.Max(1, w / 4), Math.Max(1, h / 4));
         using (var g = Prepare(small)) g.DrawImage(photo, new Rectangle(0, 0, small.Width, small.Height));
-        var bmp = new Bitmap(w, h);
+        var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         using (var g = Prepare(bmp))
         {
             using var edge = new System.Drawing.Imaging.ImageAttributes();

@@ -254,10 +254,11 @@ static class Draw
     }
 }
 
-/// <summary>Aero başlığındaki küçültme ve kapatma düğmeleri (Windows 7 biçimi: üst kenardan sarkar, kapatma kırmızıdır).</summary>
+/// <summary>Aero başlığındaki küçültme ve kapatma düğmeleri (Windows 7 biçimi: pencerenin sağ üst köşesinden sarkar, kapatma kırmızıdır).</summary>
 sealed class CaptionButton : DControl
 {
     readonly bool close;
+    protected override bool Fades => true;
 
     public CaptionButton(bool close)
     {
@@ -276,10 +277,9 @@ sealed class CaptionButton : DControl
 
     protected override void Render(Graphics g)
     {
-        // Üst köşeler ve iki düğmenin birleştiği kenar kontrolün dışında kalır, böylece tek parça görünürler.
+        // Pencere kenarına ve öbür düğmeye değen kenarlar kontrolün dışında kalır; yalnız sol alt köşe yuvarlak görünür.
         float rad = Sf(5);
-        var r = new RectangleF(close ? -rad : 0, -rad, Width + rad - 1, Height + rad - 1);
-        if (!close) r.Width += 1;
+        var r = new RectangleF(close ? -rad : 0, -rad, Width + rad * 2, Height + rad - 1);
         Color c = close ? Pal.C(hover ? 0xE2452C : 0xB5341F) : Pal.C(hover ? 0x2FA0E8 : 0x2A5F92);
         Aero.Button(g, r, rad, c, pressed: pressed);
         if (close) using (var line = new Pen(Color.FromArgb(150, Color.Black))) g.DrawLine(line, 0.5f, 0, 0.5f, Height - 2);
@@ -357,21 +357,57 @@ abstract class DControl : Control
         if (m.Msg == 0x84 && Pal.Aero && DragHeight > 0 && PointToClient(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))).Y < DragHeight) m.Result = -1;
     }
 
-    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; pressed = false; Invalidate(); }
-    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { pressed = true; Invalidate(); } }
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); pressed = false; Invalidate(); }
+    // Görünüm değişince eski hali yenisinin üstünde kısa sürede silinir.
+    Bitmap oldLook;
+    float oldAlpha;
+    IDisposable fade;
+
+    protected virtual bool Fades => false;
+
+    protected void ChangeLook(Action change)
+    {
+        if (!Fades || !IsHandleCreated || !Visible || Width < 1 || Height < 1 || !Anim.Enabled) { change(); Invalidate(); return; }
+        var look = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using (var g = Graphics.FromImage(look)) PaintLook(g);
+        EndFade();
+        oldLook = look;
+        oldAlpha = 1;
+        change();
+        fade = Anim.Run(this, 140, t => { oldAlpha = 1 - t; Invalidate(); }, EndFade);
+        Invalidate();
+    }
+
+    void EndFade()
+    {
+        fade?.Dispose();
+        oldLook?.Dispose();
+        fade = null;
+        oldLook = null;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) EndFade();
+        base.Dispose(disposing);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); ChangeLook(() => hover = true); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); ChangeLook(() => hover = pressed = false); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) ChangeLook(() => pressed = true); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (pressed && !IsDisposed) ChangeLook(() => pressed = false); }
     protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); Invalidate(); }
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void OnPaint(PaintEventArgs e) => PaintLook(e.Graphics);
+
+    void PaintLook(Graphics g)
     {
-        var g = e.Graphics;
         if (BackColor.A == 255) Aero.Background(g, this, BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         Render(g);
+        if (oldLook != null) Anim.DrawFaded(g, oldLook, oldAlpha);
     }
 
     protected abstract void Render(Graphics g);
@@ -459,6 +495,8 @@ sealed class Segmented : DControl, IPreferred
 {
     string[] items;
     int selected, hot = -1;
+    float pos; // seçili kutunun yeri; seçim değişince kayarak gider
+    IDisposable slide;
     public Color SelectedColor { get; set; } = Pal.Accent;
     public event EventHandler SelectedChanged;
 
@@ -466,7 +504,8 @@ sealed class Segmented : DControl, IPreferred
     public void SetItems(string[] newItems, int selectedIndex)
     {
         items = newItems;
-        selected = Math.Clamp(selectedIndex, 0, items.Length - 1);
+        slide?.Dispose();
+        pos = selected = Math.Clamp(selectedIndex, 0, items.Length - 1);
         Invalidate();
     }
 
@@ -486,6 +525,10 @@ sealed class Segmented : DControl, IPreferred
             value = Math.Clamp(value, 0, items.Length - 1);
             if (selected == value) return;
             selected = value;
+            slide?.Dispose();
+            float from = pos;
+            if (IsHandleCreated && Visible) slide = Anim.Run(this, 200, t => { pos = from + (selected - from) * t; Invalidate(); });
+            else pos = selected;
             Invalidate();
             SelectedChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -513,21 +556,14 @@ sealed class Segmented : DControl, IPreferred
         Draw.Fill(g, Pal.SurfaceHi, r, Sf(9));
         Draw.Stroke(g, Pal.Border, r, Sf(9));
         float segW = (Width - Sf(8)) / items.Length;
+        RectangleF Seg(float i) => new(Sf(4) + i * segW, Sf(4), segW, Height - Sf(8));
+        if (hot >= 0 && hot != selected && Enabled) Draw.Fill(g, Pal.Hover, Seg(hot), Sf(6));
+        if (Pal.Aero) Aero.Button(g, Seg(pos), Sf(4), En(SelectedColor == Pal.Accent ? Pal.GelGreen : SelectedColor));
+        else Draw.Fill(g, En(SelectedColor), Seg(pos), Sf(6));
         for (int i = 0; i < items.Length; i++)
         {
-            var sr = new RectangleF(Sf(4) + i * segW, Sf(4), segW, Height - Sf(8));
-            Color text = Pal.TextDim;
-            if (i == selected)
-            {
-                if (Pal.Aero) Aero.Button(g, sr, Sf(4), En(SelectedColor == Pal.Accent ? Pal.GelGreen : SelectedColor));
-                else Draw.Fill(g, En(SelectedColor), sr, Sf(6));
-                text = Color.White;
-            }
-            else if (i == hot && Enabled)
-            {
-                Draw.Fill(g, Pal.Hover, sr, Sf(6));
-                text = Pal.Text;
-            }
+            var sr = Seg(i);
+            Color text = Pal.Mix(i == hot && Enabled ? Pal.Text : Pal.TextDim, Color.White, Math.Max(0, 1 - Math.Abs(i - pos)));
             Draw.Text(g, items[i], i == selected ? Fonts.BodySemi(DeviceDpi) : Fonts.Body(DeviceDpi),
                 Rectangle.Round(sr), En(text),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
@@ -541,6 +577,8 @@ enum ButtonKind { Primary, Secondary, Ghost }
 /// <summary>Yuvarlak köşeli buton.</summary>
 sealed class PillButton : DControl, IPreferred, IButtonControl
 {
+    protected override bool Fades => true;
+
     public ButtonKind Kind { get; set; } = ButtonKind.Secondary;
     public string IconGlyph { get; set; }
     public Color AccentColor { get; set; } = Pal.Accent;
@@ -623,6 +661,8 @@ sealed class PillButton : DControl, IPreferred, IButtonControl
 /// <summary>Yalnızca ikondan oluşan küçük buton (ör. kapat).</summary>
 sealed class IconButton : DControl
 {
+    protected override bool Fades => BackColor.A == 255; // saydam zeminde yazı fontu düzgün silinmiyor
+
     public string IconGlyph { get; set; }
     public float IconSize { get; set; } = 9f;
 
@@ -642,6 +682,8 @@ sealed class IconButton : DControl
 /// <summary>Açılır seçim kutusu (koyu menü ile).</summary>
 sealed class Picker : DControl, IPreferred
 {
+    protected override bool Fades => true;
+
     readonly ContextMenuStrip menu = Menus.Create();
     public List<(string Id, string Text)> Options { get; } = new();
     public string SelectedId { get; private set; }
@@ -1138,19 +1180,18 @@ sealed class Page : DControl
         Controls.Add(block);
     }
 
-    int TitleTop => S(Pal.Aero ? 20 : 30);
+    int TitleTop => S(Pal.Aero ? 14 : 30);
 
     int HeaderHeight(int w) => TitleTop + Draw.Measure(Title, Fonts.Title(DeviceDpi)).Height + S(6) +
                                Draw.WrappedHeight(Subtitle, Fonts.Body(DeviceDpi), w) + S(22);
 
-    int HeaderBottom => S(8) + HeaderHeight(Width - S(64)) - S(22);
-    protected override int DragHeight => HeaderBottom;
+    protected override int DragHeight => S(84);
 
     public void Relayout()
     {
         int pad = S(32), w = Width - pad * 2;
         if (w <= 0) return;
-        int y = HeaderHeight(w);
+        int y = Pal.Aero ? S(98) : HeaderHeight(w);
         foreach (var b in blocks)
         {
             int h = b is IBlock ib ? ib.LayoutFor(w) : b.Height;
@@ -1166,9 +1207,8 @@ sealed class Page : DControl
     protected override void Render(Graphics g)
     {
         int pad = S(32), w = Width - pad * 2;
-        var panel = new RectangleF(S(4), S(8), Width - S(12), Height - S(8));
-        Aero.Panel(g, this, panel, Sf(8));
-        Aero.Header(g, panel, HeaderHeight(w) - S(22), Sf(8));
+        Aero.Panel(g, this, new RectangleF(S(4), S(84), Width - S(12), Height - S(84)), Sf(8));
+        Aero.TitleBar(g, this, S(76));
         var ft = Fonts.Title(DeviceDpi);
         int th = Draw.Measure(Title, ft).Height;
         Draw.Text(g, Title, ft, new Rectangle(pad, TitleTop, w, th + S(2)), Pal.Adventure ? Pal.Gold : Pal.Text);

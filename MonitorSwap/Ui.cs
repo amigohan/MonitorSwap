@@ -368,14 +368,40 @@ abstract class FloatingForm : Form
         Reposition();
     }
 
+    IDisposable fade;
+
+    /// <summary>Aşağıdan hafifçe yükselerek belirir (kaybolurken çağrılırsa kaldığı yerden döner).</summary>
+    protected void FadeIn()
+    {
+        if (Visible && fade == null) return; // zaten görünür
+        fade?.Dispose();
+        double from = Visible ? Opacity : 0;
+        if (!Visible) { if (Anim.Enabled) Opacity = 0; Show(); }
+        fade = Anim.Run(this, 200, t => { Opacity = from + (1 - from) * t; Reposition(); }, () => fade = null);
+    }
+
+    public void FadeOut()
+    {
+        if (!Visible) return;
+        fade?.Dispose();
+        double from = Opacity;
+        fade = Anim.Run(this, 140, t => { Opacity = from * (1 - t); Reposition(); }, Hide);
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (!Visible) { fade?.Dispose(); fade = null; } // doğrudan Hide() çağrıldıysa animasyon sürmesin
+    }
+
     void Reposition()
     {
         if (anchorScreen == null) return;
         var wa = anchorScreen.WorkingArea;
-        int m = S(18);
+        int m = S(18), rise = (int)((1 - Opacity) * S(14));
         Location = anchorCenter
-            ? new Point(wa.Left + (wa.Width - Width) / 2, wa.Bottom - Height - S(72))
-            : new Point(wa.Right - Width - m, wa.Bottom - Height - m);
+            ? new Point(wa.Left + (wa.Width - Width) / 2, wa.Bottom - Height - S(72) + rise)
+            : new Point(wa.Right - Width - m, wa.Bottom - Height - m + rise);
     }
 
     protected override void OnSizeChanged(EventArgs e)
@@ -442,7 +468,7 @@ sealed class MiniPanel : FloatingForm
         Volume.BackColor = Pal.Surface;
         btn.TabStop = false;
         btn.Click += (_, _) => BackToPc?.Invoke();
-        close.Click += (_, _) => Hide();
+        close.Click += (_, _) => FadeOut();
         Volume.ValueChanged += (_, _) => Invalidate(new Rectangle(Width - S(60), S(124), S(60), S(30)));
         Controls.Add(btn);
         Controls.Add(close);
@@ -472,7 +498,7 @@ sealed class MiniPanel : FloatingForm
         this.deviceName = deviceName;
         this.hotkeyText = hotkeyText;
         keys = hotkeyText.Split('+');
-        if (!Visible) Show();
+        FadeIn();
         AnchorTo(screen, center: false);
         Invalidate();
     }
@@ -637,8 +663,8 @@ sealed class Osd : FloatingForm
 
     public Osd()
     {
-        timer.Tick += (_, _) => { timer.Stop(); Hide(); };
-        Click += (_, _) => Hide();
+        timer.Tick += (_, _) => { timer.Stop(); FadeOut(); };
+        Click += (_, _) => FadeOut();
     }
 
     int TextWidth => S(380);
@@ -653,7 +679,7 @@ sealed class Osd : FloatingForm
     {
         text = message;
         color = c;
-        if (!Visible) Show();
+        FadeIn();
         AnchorTo(screen, center: true);
         Invalidate();
         timer.Stop();
