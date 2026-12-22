@@ -18,7 +18,9 @@ sealed class SettingsForm : Form
     // Kontroller
     List<uint> inputCodes = new();
     readonly Segmented segPc = new("DisplayPort") { SelectedColor = Pal.Pc };
-    readonly ToggleSwitch tglAdventure = new(), tglSplash = new(), tglSfx = new();
+    static readonly string[] ThemeIds = { "Koyu", "Macera", "Aero" };
+    readonly Segmented segTheme = new("Koyu", "Macera", "Frutiger Aero");
+    readonly ToggleSwitch tglSplash = new(), tglSfx = new();
     readonly HotkeyField hkSounds = new();
     readonly VolumeEditor volume = new();
     readonly Segmented segSw = new("HDMI-1") { SelectedColor = Pal.Switch };
@@ -131,7 +133,7 @@ sealed class SettingsForm : Form
 
         var general = new Page("Genel", "Görünüm, sesler ve uygulamanın kendisiyle ilgili ayarlar.", Glyph.Settings);
         general.Add(new Card(
-            new SettingRow("Macera teması", "Yeşil-altın renkler, süslü çerçeveler ve altın başlıklar. Kaydedince tüm uygulamaya uygulanır.", tglAdventure),
+            new SettingRow("Tema", "Kaydedince uygulanır.", segTheme),
             new SettingRow("Açılış ekranı", "Uygulama başlarken logoyu kısa süre göster.", tglSplash),
             new SettingRow("Efekt sesleri", "Geçişlerde kısa okarina sesleri çalsın.", tglSfx),
             new SettingRow("Ses seviyesi", null, volume)));
@@ -213,7 +215,7 @@ sealed class SettingsForm : Form
         hkPc.Value = s.HotkeyPc;
         hkSw.Value = s.HotkeySwitch;
         hkToggle.Value = s.HotkeyToggle;
-        tglAdventure.Checked = s.Theme == "Macera";
+        segTheme.SelectedIndex = Array.IndexOf(ThemeIds, s.Theme);
         hkSounds.Value = s.HotkeySounds;
         tglSplash.Checked = s.ShowSplash;
         tglSfx.Checked = s.SoundsEnabled;
@@ -337,7 +339,7 @@ sealed class SettingsForm : Form
         s.HotkeyPc = hkPc.Value;
         s.HotkeySwitch = hkSw.Value;
         s.HotkeyToggle = hkToggle.Value;
-        s.Theme = tglAdventure.Checked ? "Macera" : "Koyu";
+        s.Theme = ThemeIds[segTheme.SelectedIndex];
         s.HotkeySounds = hkSounds.Value;
         s.ShowSplash = tglSplash.Checked;
         s.SoundsEnabled = tglSfx.Checked;
@@ -440,7 +442,7 @@ sealed class NavItem : DControl
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        if (selected) Draw.Fill(g, Pal.SurfaceHi, r, Sf(8));
+        if (selected) Draw.Fill(g, Pal.Aero ? Pal.Surface : Pal.SurfaceHi, r, Sf(8));
         else if (hover) Draw.Fill(g, Pal.Mix(Pal.Sidebar, Pal.Hover, 0.7f), r, Sf(8));
         if (selected) Draw.Fill(g, Pal.Accent, new RectangleF(0, Height * 0.28f, Sf(3), Height * 0.44f), Sf(1.5f));
 
@@ -478,7 +480,7 @@ sealed class MonitorStatus : DControl, IBlock
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        Draw.Fill(g, Pal.Surface, r, Sf(10));
+        Draw.Fill(g, Aero.Glass(Pal.Surface), r, Sf(10));
         Draw.Stroke(g, Pal.Border, r, Sf(10));
 
         bool ok = model != null;
@@ -546,6 +548,8 @@ sealed class Footer : DControl
         g.DrawLine(pen, 0, 0, Width, 0);
         if (error != null)
         {
+            // Aero'da yazı çimenlerin üstünde okunmaz; altına açık bir zemin koy.
+            if (Pal.Aero) Draw.Fill(g, Pal.Surface, new RectangleF(S(20), S(18), Cancel.Left - S(30), Height - S(36)), Sf(10));
             Draw.Icon(g, Glyph.Warning, 11f, DeviceDpi, new Rectangle(S(30), 0, S(20), Height), Pal.Warning);
             Draw.Text(g, error, Fonts.Body(DeviceDpi), new Rectangle(S(58), 0, Cancel.Left - S(70), Height), Pal.Warning);
         }

@@ -51,7 +51,7 @@ sealed class AppSettings
     public bool MakeOtherPrimary { get; set; } = false;
     public bool ShowMiniPanel { get; set; } = true;
 
-    public string Theme { get; set; } = "Koyu";      // "Koyu" ya da "Macera" (ayarlardan açılır)
+    public string Theme { get; set; } = "Koyu";      // "Koyu", "Macera" ya da "Aero"
     public bool SoundsEnabled { get; set; } = true;
     public int SoundVolume { get; set; } = 70;         // 0–100
     public bool ShowSplash { get; set; } = true;

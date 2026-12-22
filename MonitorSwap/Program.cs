@@ -12,7 +12,7 @@ static class Program
         Pal.Apply(AppSettings.Load().Theme); // pencereler oluşmadan önce tema seçilsin
 
         // Geliştirme/teşhis komutları (normal kullanımda gerekmez).
-        if (args.Length >= 2 && args[0] == "--render") { Render(args[1]); return; }
+        if (args.Length >= 2 && args[0] == "--render") { Render(args[1], args.ElementAtOrDefault(2)); return; }
         if (args.Length >= 2 && args[0] == "--selftest") { SelfTest(args[1]); return; }
         if (args.Length >= 3 && args[0] == "--audiotest") { AudioTest(args[1], args[2]); return; }
         if (args.Length >= 2 && args[0] == "--movetest") { MoveTest(args[1]); return; }
@@ -179,10 +179,10 @@ static class Program
             bmp.Save(Path.Combine(dir, name));
         }
         var s = AppSettings.Load();
-        foreach (var theme in new[] { "Koyu", "Macera" })
+        foreach (var theme in new[] { "Koyu", "Macera", "Aero" })
         {
             Pal.Apply(theme);
-            string pre = theme == "Koyu" ? "" : "macera-";
+            string pre = theme == "Koyu" ? "" : theme.ToLowerInvariant() + "-";
             var t = s.Clone();
             t.Theme = theme;
             using (var f = new SettingsForm(t))
@@ -210,8 +210,10 @@ static class Program
     }
 
     /// <summary>Ayarlar penceresi ve mini paneli PNG olarak kaydeder (görsel kontrol için).</summary>
-    static void Render(string dir)
+    static void Render(string dir, string theme)
     {
+        var settings = AppSettings.Load();
+        if (theme != null) Pal.Apply(settings.Theme = theme);
         Directory.CreateDirectory(dir);
         void Shot(Form f, string name, int waitMs)
         {
@@ -227,7 +229,7 @@ static class Program
         }
         for (int i = 0; i < 5; i++)
         {
-            var f = new SettingsForm(AppSettings.Load());
+            var f = new SettingsForm(settings);
             f.ShowPage(i);
             Shot(f, $"ayarlar{i}.png", i == 0 ? 2500 : 400);
         }
@@ -237,6 +239,7 @@ static class Program
         var o = new Osd();
         o.Flash(Screen.PrimaryScreen, "Ses cihazı değişti ama FxSound kendini tekrar varsayılan yaptı.", Theme.Switch);
         Shot(o, "osd.png", 300);
+        Shot(new Splash { ClientSize = new Size(380, 250) }, "splash.png", 300);
     }
 }
 

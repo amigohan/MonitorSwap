@@ -501,7 +501,7 @@ sealed class MiniPanel : FloatingForm
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Pal.Surface);
+        Aero.Background(g, this, Pal.Surface);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Ornament.Corners(g, ClientRectangle, S(6), S(12), Sf(1.4f));
 
@@ -535,7 +535,7 @@ sealed class MiniPanel : FloatingForm
         float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
         double breath = (Math.Sin(phase * 2 * Math.PI / 2.4) + 1) / 2; // 2,4 sn'lik nefes
         float core = Sf(4.5f + (float)breath * 1.2f);
-        Color light = Pal.Adventure ? Pal.C(0xCFF7E6) : Pal.C(0xD6E6FF);
+        Color light = Pal.Aero ? Pal.C(0x2FB4EE) : Pal.Adventure ? Pal.C(0xCFF7E6) : Pal.C(0xD6E6FF);
         for (int i = 5; i >= 1; i--)
         {
             float rad = core + Sf(i * 2.2f) * (0.85f + (float)breath * 0.3f);
@@ -610,7 +610,7 @@ sealed class Splash : FloatingForm
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Pal.Surface);
+        Aero.Background(g, this, Pal.Aero ? Pal.Bg : Pal.Surface);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Ornament.Corners(g, ClientRectangle, S(8), S(18), Sf(1.6f));
 
@@ -662,7 +662,7 @@ sealed class Osd : FloatingForm
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Pal.Surface);
+        Aero.Background(g, this, Pal.Surface);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         bool warn = color.ToArgb() == Pal.Switch.ToArgb() || color.ToArgb() == Pal.Warning.ToArgb();
         Color tint = warn ? Pal.Warning : color;

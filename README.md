@@ -20,10 +20,11 @@ Bir kısayola basıyorsun, monitör konsola geçiyor. Bir daha basıyorsun, bilg
 - `Ctrl+Alt+Shift+M` efekt seslerini açıp kapatıyor; tepsi menüsünden de yapılabiliyor.
 - Tepsi simgesine çift tıklayınca ayarlar açılıyor.
 - **Ayarlar → Genel → Güncelle** yeni sürümü indirip uygulamayı yeniden başlatıyor.
-- Varsayılan görünüm sade ve koyu. İstersen ayarlardan yeşil-altın, süslü bir "Macera" temasını açabilirsin.
+- Varsayılan görünüm sade ve koyu. İstersen ayarlardan yeşil-altın, süslü "Macera" ya da parlak, camsı "Frutiger Aero" temasını seçebilirsin.
 
 <p align="center">
   <img src="docs/macera-ayarlar-genel.png" width="720" alt="Macera teması açıkken ayarlar">
+  <img src="docs/aero-ayarlar-genel.png" width="720" alt="Frutiger Aero teması açıkken ayarlar">
 </p>
 
 Sadece **Güncelle**'ye basınca GitHub'a bağlanıyor, hiçbir yere veri göndermiyor. Kurulum da yok, tek bir exe.

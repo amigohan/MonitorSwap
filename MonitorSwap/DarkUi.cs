@@ -9,8 +9,8 @@ namespace MonitorSwap;
 // =====================================================================
 
 /// <summary>
-/// Renk paleti. İki tema var: "Macera" (orman yeşili, altın) ve "Koyu" (nötr gri).
-/// Metin renkleri her iki temada da yüzeylerin üstünde en az 7:1 kontrast verir.
+/// Renk paleti. Üç tema var: "Koyu" (nötr gri), "Macera" (orman yeşili, altın) ve "Aero" (Frutiger Aero: açık, camsı mavi-yeşil).
+/// Ana metin rengi her temada yüzeylerin üstünde en az 7:1 kontrast verir.
 /// Tema uygulama açılırken ya da ayarlar kaydedilince <see cref="Apply"/> ile seçilir.
 /// </summary>
 static class Pal
@@ -29,13 +29,25 @@ static class Pal
     /// <summary>Macera temasında süslemelerde kullanılan altın.</summary>
     public static Color Gold, GoldDim;
     public static bool Adventure { get; private set; }
+    public static bool Aero { get; private set; }
 
     static Pal() => Apply("Macera");
 
     public static void Apply(string theme)
     {
-        Adventure = theme != "Koyu";
-        if (Adventure)
+        Aero = theme == "Aero";
+        Adventure = !Aero && theme != "Koyu";
+        if (Aero)
+        {
+            Bg = C(0xD6F1FC); Sidebar = C(0xE2F5FD); Surface = C(0xF6FCFF); SurfaceHi = C(0xDDEFF8);
+            Hover = C(0xC9E8F8); Pressed = C(0xB2DCF2); Border = C(0xB5D9EA); BorderHi = C(0x86BBD6);
+            Text = C(0x0A2C45); TextDim = C(0x2B4F68); TextMuted = C(0x4C6B80);
+            Accent = C(0x0A73BE); OnAccent = Color.White;
+            Pc = C(0x0A73BE); Switch = C(0xCF3344);
+            Success = C(0x1F7A32); Warning = C(0x9A5200); Neutral = C(0x5F7C8E);
+            Gold = C(0x0A73BE); GoldDim = C(0x86BBD6);
+        }
+        else if (Adventure)
         {
             Bg = C(0x132019); Sidebar = C(0x0F1913); Surface = C(0x1A2A20); SurfaceHi = C(0x23362A);
             Hover = C(0x2B4033); Pressed = C(0x33493B); Border = C(0x2E4434); BorderHi = C(0x45603F);
@@ -206,9 +218,9 @@ static class Draw
             if (!measureOnly)
             {
                 var r = new Rectangle(x, centerY - h / 2, w, h);
-                Fill(g, Pal.C(0x24262D), r, 5 * s);                                          // alt kenar (tuş derinliği)
-                Fill(g, Pal.C(0x383B46), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s); // tuş yüzü
-                Stroke(g, Pal.C(0x4A4E5A), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s);
+                Fill(g, Pal.Aero ? Pal.BorderHi : Pal.C(0x24262D), r, 5 * s);                                          // alt kenar (tuş derinliği)
+                Fill(g, Pal.Aero ? Pal.Surface : Pal.C(0x383B46), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s); // tuş yüzü
+                Stroke(g, Pal.Aero ? Pal.BorderHi : Pal.C(0x4A4E5A), new RectangleF(r.X, r.Y, r.Width, r.Height - 2 * s), 5 * s);
                 Text(g, k, font, new Rectangle(r.X, r.Y, r.Width, r.Height - (int)(1 * s)), Pal.Text,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
@@ -227,8 +239,8 @@ static class Dwm
 
     public static void DarkTitle(IntPtr hwnd, Color caption)
     {
-        int one = 1, cap = Bgr(caption), text = Bgr(Pal.Text), border = Bgr(Pal.Border);
-        DwmSetWindowAttribute(hwnd, 20, ref one, 4);     // DWMWA_USE_IMMERSIVE_DARK_MODE
+        int dark = Pal.Aero ? 0 : 1, cap = Bgr(caption), text = Bgr(Pal.Text), border = Bgr(Pal.Border);
+        DwmSetWindowAttribute(hwnd, 20, ref dark, 4);     // DWMWA_USE_IMMERSIVE_DARK_MODE
         DwmSetWindowAttribute(hwnd, 35, ref cap, 4);     // DWMWA_CAPTION_COLOR
         DwmSetWindowAttribute(hwnd, 36, ref text, 4);    // DWMWA_TEXT_COLOR
         DwmSetWindowAttribute(hwnd, 34, ref border, 4);  // DWMWA_BORDER_COLOR
@@ -278,7 +290,7 @@ abstract class DControl : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        if (BackColor.A == 255) g.Clear(BackColor);
+        if (BackColor.A == 255) Aero.Background(g, this, BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         Render(g);
@@ -352,6 +364,7 @@ sealed class ToggleSwitch : DControl, IPreferred
         Color offTrack = hover ? Pal.Hover : Pal.SurfaceHi;
         Color onTrack = hover ? Pal.Lighten(Pal.Accent, 0.08f) : Pal.Accent;
         Draw.Fill(g, En(Pal.Mix(offTrack, onTrack, t)), r, rad);
+        Aero.Gloss(g, r, rad);
         if (t < 0.99f) Draw.Stroke(g, En(Pal.Mix(Pal.BorderHi, onTrack, t)), r, rad);
 
         float d = Height - Sf(8) + Sf(2) * t;
@@ -429,6 +442,7 @@ sealed class Segmented : DControl, IPreferred
             if (i == selected)
             {
                 Draw.Fill(g, En(SelectedColor), sr, Sf(6));
+                Aero.Gloss(g, sr, Sf(6));
                 text = Color.White;
             }
             else if (i == hot && Enabled)
@@ -493,17 +507,19 @@ sealed class PillButton : DControl, IPreferred, IButtonControl
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        float rad = Sf(8);
+        float rad = Pal.Aero ? Height / 2f : Sf(8);
         Color fg = Pal.Text;
         switch (Kind)
         {
             case ButtonKind.Primary:
                 var bg = pressed ? Pal.Darken(AccentColor, 0.12f) : hover ? Pal.Lighten(AccentColor, 0.1f) : AccentColor;
                 Draw.Fill(g, En(bg), r, rad);
+                Aero.Gloss(g, r, rad);
                 fg = Color.White;
                 break;
             case ButtonKind.Secondary:
                 Draw.Fill(g, En(pressed ? Pal.Pressed : hover ? Pal.Hover : Pal.SurfaceHi), r, rad);
+                Aero.Gloss(g, r, rad);
                 Draw.Stroke(g, En(Pal.BorderHi), r, rad);
                 break;
             case ButtonKind.Ghost:
@@ -644,6 +660,7 @@ sealed class Slider : DControl
         Draw.Fill(g, En(Pal.Accent), new RectangleF(pad, cy - Sf(3), x - pad, Sf(6)), Sf(3));
         float r = Sf(8);
         Draw.Fill(g, En(hover || dragging ? Pal.Lighten(Pal.Accent, 0.25f) : Pal.Lighten(Pal.Accent, 0.12f)), new RectangleF(x - r, cy - r, r * 2, r * 2), r);
+        Aero.Gloss(g, new RectangleF(x - r, cy - r, r * 2, r * 2), r);
         Draw.Stroke(g, En(Pal.Surface), new RectangleF(x - r, cy - r, r * 2, r * 2), r, Sf(2));
         if (Focused && ShowFocusCues) Draw.Stroke(g, Pal.Lighten(Pal.Accent, 0.3f), new RectangleF(x - r - 2, cy - r - 2, r * 2 + 4, r * 2 + 4), r + 2, 1.5f);
     }
@@ -967,7 +984,7 @@ sealed class Card : DControl, IBlock
     protected override void Render(Graphics g)
     {
         var r = new RectangleF(0, 0, Width, Height);
-        Draw.Fill(g, Pal.Surface, r, Sf(10));
+        Draw.Fill(g, Aero.Glass(Pal.Surface), r, Sf(10));
         Draw.Stroke(g, Pal.Border, r, Sf(10));
         Ornament.Corners(g, ClientRectangle, S(4), S(10), Sf(1.2f));
         using var pen = new Pen(Pal.Border, 1);
