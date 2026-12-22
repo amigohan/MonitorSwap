@@ -1,10 +1,13 @@
-using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace MonitorSwap;
 
-/// <summary>GitHub Releases'taki son sürümü indirip çalışan exe'nin yerine koyar.</summary>
+/// <summary>
+/// GitHub Releases'taki son sürümü indirip çalışan exe'nin yerine koyar. Tek dosyalık exe, .NET parçalarını gerektikçe
+/// kendi dosyasından okur; adı değiştikten sonra okuyamaz. Bu yüzden dosya değişimi en son, uygulama kapanırken yapılır.
+/// </summary>
 static class Updater
 {
     public const string UpdatedArg = "--updated";
@@ -12,8 +15,12 @@ static class Updater
 
     static string Exe => Environment.ProcessPath;
     static string OldExe => Exe + ".old";
+    static string NewExe => Exe + ".new";
 
-    /// <summary>Yeni sürüm kurulduysa true (yeniden başlatmak gerekir), zaten güncelse false döndürür.</summary>
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr ShellExecuteW(IntPtr hwnd, string verb, string file, string args, string dir, int show);
+
+    /// <summary>Yeni sürüm indirildiyse true (kurmak için uygulamayı kapatıp StartNew çağrılmalı), zaten güncelse false döndürür.</summary>
     public static async Task<bool> Run(IProgress<int> progress, CancellationToken cancel)
     {
         using var http = new HttpClient();
@@ -25,7 +32,7 @@ static class Updater
         var asset = doc.RootElement.GetProperty("assets").EnumerateArray()
             .First(a => a.GetProperty("name").GetString() == "MonitorSwap.exe");
         string digest = asset.GetProperty("digest").GetString();
-        string temp = Exe + ".new";
+        string temp = NewExe;
         try
         {
             using (var resp = await http.GetAsync(asset.GetProperty("browser_download_url").GetString(),
@@ -51,25 +58,29 @@ static class Updater
                     throw new InvalidDataException("İndirilen dosya bozuk, tekrar dene.");
             }
             cancel.ThrowIfCancellationRequested();
-
-            // Çalışan exe silinemez ama adı değiştirilebilir.
-            File.Move(Exe, OldExe, overwrite: true);
-            try { File.Move(temp, Exe); }
-            catch { File.Move(OldExe, Exe); throw; }
         }
         catch
         {
             try { File.Delete(temp); } catch { }
             throw;
         }
-        Log.Write($"Güncellendi: {Application.ProductVersion} -> {latest}");
+        Log.Write($"Güncelleme indirildi: {Application.ProductVersion} -> {latest}");
         return true;
     }
 
+    /// <summary>İndirilen exe'yi yerine koyup başlatır; konamazsa eskisini yeniden başlatır.</summary>
     public static void StartNew()
     {
-        try { Process.Start(Exe, UpdatedArg); }
-        catch (Exception ex) { Log.Write("Yeni sürüm başlatılamadı: " + ex.Message); }
+        try
+        {
+            // Çalışan exe silinemez ama adı değiştirilebilir.
+            File.Move(Exe, OldExe, overwrite: true);
+            try { File.Move(NewExe, Exe); }
+            catch { File.Move(OldExe, Exe); throw; }
+        }
+        catch (Exception ex) { Log.Write("Yeni sürüm kurulamadı: " + ex.Message); }
+        // Process.Start değil: onun kütüphanesi bu noktada artık yüklenemeyebilir.
+        if (ShellExecuteW(IntPtr.Zero, null, Exe, UpdatedArg, null, 1) <= 32) Log.Write("Yeni sürüm başlatılamadı");
     }
 
     /// <summary>Önceki güncellemeden kalan eski exe'yi siler; hâlâ kilitliyse sonraki açılışta silinir.</summary>

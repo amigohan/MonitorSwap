@@ -7,7 +7,7 @@ sealed class SettingsForm : Form
 {
     public AppSettings Result { get; private set; }
 
-    /// <summary>Güncelleme kuruldu; pencere kapanınca uygulama yeni sürümle yeniden başlatılmalı.</summary>
+    /// <summary>Güncelleme indirildi; pencere kapanınca uygulama yeni sürümle yeniden başlatılmalı.</summary>
     public bool RestartRequested { get; private set; }
 
     readonly AppSettings s;
